@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as api from '@/api'
+import { useAppStore } from '@/stores/app'
 import PanelSection from '@/components/common/PanelSection.vue'
 import StylePositionPanel from '@/components/target/StylePositionPanel.vue'
 import VehicleBasicTable from '@/components/target/VehicleBasicTable.vue'
@@ -9,10 +10,17 @@ import SubjectiveTable from '@/components/target/SubjectiveTable.vue'
 import ObjectiveTable from '@/components/target/ObjectiveTable.vue'
 import { getDataset } from '@/utils/targetState'
 
-const projects = ref<any[]>([])
-const projectId = ref<number | null>(null)
+const store = useAppStore()
+const projects = computed(() => store.projects)
+const projectId = computed({
+  get: () => store.currentProjectId,
+  set: (v: number | null) => store.setCurrentProject(v),
+})
 const subProjects = ref<any[]>([])
-const subProjectId = ref<number | null>(null)
+const subProjectId = computed({
+  get: () => store.currentSubProjectId,
+  set: (v: number | null) => store.setCurrentSubProject(v),
+})
 const data = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -81,7 +89,6 @@ async function loadTarget() {
   loading.value = true
   try {
     data.value = await api.getTargetDefinition(subProjectId.value)
-    localStorage.setItem('vd.subProjectId', String(subProjectId.value))
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -90,18 +97,16 @@ async function loadTarget() {
 }
 
 async function selectProject(id: number) {
-  projectId.value = id
-  localStorage.setItem('vd.targetProjectId', String(id))
+  store.setCurrentProject(id)
   const planning = await api.getPlanning(id)
   subProjects.value = planning.sub_projects
-  const stored = Number(localStorage.getItem('vd.subProjectId') || '')
-  const target = subProjects.value.find((s: any) => s.id === stored) || subProjects.value[0]
-  subProjectId.value = target ? target.id : null
+  const target = subProjects.value.find((s: any) => s.id === store.currentSubProjectId) || subProjects.value[0]
+  store.setCurrentSubProject(target ? target.id : null)
   await loadTarget()
 }
 
 async function selectSubProject(id: number) {
-  subProjectId.value = id
+  store.setCurrentSubProject(id)
   await loadTarget()
 }
 
@@ -178,9 +183,8 @@ async function save() {
 
 onMounted(async () => {
   try {
-    projects.value = (await api.listProjects()).items
-    const stored = Number(localStorage.getItem('vd.targetProjectId') || '')
-    const target = projects.value.find((p) => p.id === stored) || projects.value[0]
+    await store.ensureProjects(true)
+    const target = projects.value.find((p) => p.id === store.currentProjectId) || projects.value[0]
     if (target) await selectProject(target.id)
   } catch (e: any) {
     ElMessage.error(e.message)

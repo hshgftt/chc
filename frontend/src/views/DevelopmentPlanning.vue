@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '@/api'
+import { useAppStore } from '@/stores/app'
 import PanelSection from '@/components/common/PanelSection.vue'
 import ProjectInfoPanel from '@/components/planning/ProjectInfoPanel.vue'
 import SubProjectPanel from '@/components/planning/SubProjectPanel.vue'
@@ -12,9 +13,13 @@ import WorkStagePanel from '@/components/planning/WorkStagePanel.vue'
 import ProjectNodePanel from '@/components/planning/ProjectNodePanel.vue'
 import ProcessControlPanel from '@/components/planning/ProcessControlPanel.vue'
 
-const projects = ref<any[]>([])
-const platforms = ref<any[]>([])
-const projectId = ref<number | null>(null)
+const store = useAppStore()
+const projects = computed(() => store.projects)
+const platforms = computed(() => store.platforms)
+const projectId = computed({
+  get: () => store.currentProjectId,
+  set: (v: number | null) => store.setCurrentProject(v),
+})
 const planning = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -37,19 +42,17 @@ function emptyVehicleParam() {
 }
 
 async function loadProjects() {
-  const [pRes, plRes] = await Promise.all([api.listProjects(), api.listPlatforms()])
-  projects.value = pRes.items
-  platforms.value = plRes.items
-  const stored = Number(localStorage.getItem('vd.projectId') || '')
-  const exists = projects.value.find((p) => p.id === stored)
+  const [, plList] = await Promise.all([store.ensureProjects(true), store.ensurePlatforms()])
+  const exists = projects.value.find((p) => p.id === store.currentProjectId)
   const target = exists || projects.value[0]
   if (target) {
-    projectId.value = target.id
+    store.setCurrentProject(target.id)
     await loadPlanning()
   } else {
-    projectId.value = null
+    store.setCurrentProject(null)
     planning.value = null
   }
+  return plList
 }
 
 async function loadPlanning() {
@@ -57,7 +60,6 @@ async function loadPlanning() {
   loading.value = true
   try {
     planning.value = await api.getPlanning(projectId.value)
-    localStorage.setItem('vd.projectId', String(projectId.value))
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -66,7 +68,7 @@ async function loadPlanning() {
 }
 
 async function selectProject(id: number) {
-  projectId.value = id
+  store.setCurrentProject(id)
   await loadPlanning()
 }
 
@@ -80,10 +82,9 @@ async function createNewProject() {
     const created = await api.createProject(f)
     newDialog.value.open = false
     newDialog.value.form = { code: '', name: '', brand: null, platform_id: null }
-    projects.value = (await api.listProjects()).items
-    projectId.value = created.project.id
+    await store.ensureProjects(true)
+    store.setCurrentProject(created.project.id)
     planning.value = created
-    localStorage.setItem('vd.projectId', String(projectId.value))
     ElMessage.success('项目已创建')
   } catch (e: any) {
     ElMessage.error(e.message)
@@ -247,7 +248,7 @@ async function save() {
       }),
     }
     planning.value = await api.savePlanning(projectId.value, payload)
-    projects.value = (await api.listProjects()).items
+    await store.ensureProjects(true)
     const notices = collectTireNotices()
     if (notices.length) {
       ElMessage.warning(`已保存，但轮胎型号需确认：${notices[0]}${notices.length > 1 ? ` 等 ${notices.length} 项` : ''}`)

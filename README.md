@@ -1,6 +1,6 @@
 # VD 项目管理系统
 
-整车操稳 / 平顺性性能开发数据平台。Vue 3 + TypeScript + FastAPI + SQLAlchemy，开发期用 SQLite，生产可无缝切 PostgreSQL。
+整车操稳 / 平顺性性能开发数据平台。Vue 3 + TypeScript + Pinia + FastAPI + SQLAlchemy，开发期用 SQLite，生产可无缝切 PostgreSQL。
 
 ## 目录
 
@@ -14,11 +14,12 @@ chc1/
 │  │  ├─ schemas/       Pydantic 入参校验
 │  │  ├─ seed/          指标目录、BDS 预设、结构 fixture、演示项目
 │  │  └─ main.py        应用入口（CORS、异常映射、静态托管 dist）
-│  ├─ tests/            pytest（9 项接口与规则测试）
+│  ├─ tests/            pytest（12 项接口与规则测试）
 │  ├─ requirements.txt
 │  └─ vd.db             开发库（可删，启动自动重建 + 种子）
 ├─ frontend/
-│  ├─ src/views/        车型看板 / 平台基本信息 / 平台目标 / 开发策划 / 目标定义
+│  ├─ src/stores/       app.ts：平台/项目列表缓存 + 当前项目、当前子项目上下文（持久化 vd.state.v1）
+│  ├─ src/views/        车型看板 / 平台基本信息 / 平台目标 / 系统&零部件性能目标 / 开发策划 / 目标定义
 │  ├─ src/components/   业务组件（planning / target / common）
 │  ├─ src/utils/        rules.ts（与后端 rules.py 同构）、targetState.ts
 │  └─ dist/             构建产物（由后端单端口托管）

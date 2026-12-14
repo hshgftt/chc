@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import * as api from '@/api'
 import { PLATFORM_PAGES } from '@/platformPages'
+import { useAppStore } from '@/stores/app'
 
 const route = useRoute()
 const router = useRouter()
+const store = useAppStore()
 
-const platforms = ref<any[]>([])
+const platforms = computed(() => store.platforms)
 const expandedPlatforms = reactive<Record<number, boolean>>({})
 const openSections = reactive({ platform: true, vehicle: true })
 
@@ -26,13 +27,9 @@ function toggleSection(key: 'platform' | 'vehicle') {
 }
 
 async function loadPlatforms() {
-  try {
-    platforms.value = (await api.listPlatforms()).items || []
-    const target = activePlatformId.value || platforms.value[0]?.id
-    if (target) expandedPlatforms[target] = true
-  } catch {
-    platforms.value = []
-  }
+  const list = await store.ensurePlatforms()
+  const target = activePlatformId.value || list[0]?.id
+  if (target) expandedPlatforms[target] = true
 }
 
 watch(

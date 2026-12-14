@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import * as api from '@/api'
+import { useAppStore } from '@/stores/app'
 
 const router = useRouter()
-const projects = ref<any[]>([])
+const store = useAppStore()
+const projects = computed(() => store.projects)
 const keyword = ref('')
 const loading = ref(false)
 
@@ -20,7 +21,7 @@ const filtered = computed(() => {
 onMounted(async () => {
   loading.value = true
   try {
-    projects.value = (await api.listProjects()).items || []
+    await store.ensureProjects(true)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -29,7 +30,7 @@ onMounted(async () => {
 })
 
 function openProject(p: any) {
-  localStorage.setItem('vd.projectId', String(p.id))
+  store.setCurrentProject(p.id)
   router.push('/development-planning')
 }
 </script>

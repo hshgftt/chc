@@ -1,23 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import * as api from '@/api'
 import { PLATFORM_PAGES } from '@/platformPages'
+import { useAppStore } from '@/stores/app'
 
 const route = useRoute()
+const store = useAppStore()
 const platformId = computed(() => Number(route.params.platformId))
 const pageKey = computed(() => String(route.params.page || ''))
 
 const page = computed(() => PLATFORM_PAGES.find((p) => p.key === pageKey.value))
-const platforms = ref<any[]>([])
-const platformName = computed(() => platforms.value.find((p) => p.id === platformId.value)?.name || `平台 ${platformId.value}`)
+const platformName = computed(() => store.platformById(platformId.value)?.name || `平台 ${platformId.value}`)
 
-onMounted(async () => {
-  try {
-    platforms.value = (await api.listPlatforms()).items || []
-  } catch {
-    platforms.value = []
-  }
+onMounted(() => {
+  store.ensurePlatforms().catch(() => {})
 })
 </script>
 
