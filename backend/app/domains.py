@@ -27,6 +27,14 @@ DS_TARGET_DEFINITION = "target.definition"  # owner=sub_project / platform，单
 # ---------------- 平台开发（行记录，存 dataset_record，owner=platform） ----------------
 DS_PLATFORM_BASIC = "platform.basic"  # 基本信息：开发节点 / 团队 / 平台输入信息 / 平台方案三原则
 
+# ---------------- 版本管控（快照，存 data_version） ----------------
+# scope = 业务域，不是页面；每个 scope 有自己的快照构建与回放逻辑（见 services/version_service.py）
+SCOPE_PLATFORM_BASIC = "platform.basic"  # owner=platform，平台输入与晋阶节点（只能升版不能直接改）
+SCOPE_PLATFORM_TARGET = "platform.target"  # owner=platform，平台目标
+SCOPE_PLATFORM_SYSTEM_TARGET = "platform.system_target"  # owner=platform，系统&零部件性能目标
+SCOPE_PLANNING = "planning"  # owner=project，开发策划（项目 + 子项目 + 支撑文件）
+SCOPE_TARGET_DEFINITION = "target.definition"  # owner=sub_project，目标定义
+
 TARGET_DATASETS = [
     {"code": "target.vehicle_basic", "suffix": "vehicle_basic", "title": "车辆基本信息", "kind": "vehicle_basic"},
     {"code": "target.subjective_l1", "suffix": "subjective_l1", "title": "主观一级目标定义", "kind": "subjective"},

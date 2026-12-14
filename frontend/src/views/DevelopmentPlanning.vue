@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as api from '@/api'
 import { useAppStore } from '@/stores/app'
 import PanelSection from '@/components/common/PanelSection.vue'
+import VersionBar from '@/components/common/VersionBar.vue'
 import ProjectInfoPanel from '@/components/planning/ProjectInfoPanel.vue'
 import SubProjectPanel from '@/components/planning/SubProjectPanel.vue'
 import SupportFilePanel from '@/components/planning/SupportFilePanel.vue'
@@ -276,6 +277,13 @@ onMounted(() => {
     </el-select>
     <el-button @click="newDialog.open = true">新建项目</el-button>
     <el-button type="danger" plain :disabled="!projectId" @click="removeProject">删除项目</el-button>
+    <VersionBar
+      v-if="projectId"
+      owner-type="project"
+      :owner-id="projectId"
+      scope="planning"
+      @restored="loadPlanning"
+    />
   </header>
 
   <div class="page-body" v-loading="loading">

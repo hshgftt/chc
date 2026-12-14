@@ -8,13 +8,13 @@
 chc1/
 ├─ backend/
 │  ├─ app/
-│  │  ├─ models/        11 张表：结构层 / 目录层 / 核心实体 / 通用数据层
-│  │  ├─ services/      业务服务（平台同步、策划聚合、目标定义、规则纯函数）
+│  │  ├─ models/        12 张表：结构层 / 目录层 / 核心实体 / 通用数据层 / 版本快照
+│  │  ├─ services/      业务服务（平台同步、策划聚合、目标定义、版本管控、规则纯函数）
 │  │  ├─ api/           REST 路由，统一挂在 /api
 │  │  ├─ schemas/       Pydantic 入参校验
 │  │  ├─ seed/          指标目录、BDS 预设、结构 fixture、演示项目
 │  │  └─ main.py        应用入口（CORS、异常映射、静态托管 dist）
-│  ├─ tests/            pytest（12 项接口与规则测试）
+│  ├─ tests/            pytest（16 项接口与规则测试）
 │  ├─ requirements.txt
 │  └─ vd.db             开发库（可删，启动自动重建 + 种子）
 ├─ frontend/
@@ -74,7 +74,8 @@ npm run typecheck  # vue-tsc --noEmit
 | GET | `/api/platforms/{id}/structure` | 平台结构（moduleOrder / tabs / modules / sections） |
 | GET | `/api/platforms/{id}/options` | 从结构行派生的悬架 / 减振器 / 转向下拉选项 |
 | GET | `/api/platforms/{id}/basic` | 平台基本信息（开发节点 / 团队 / 平台输入信息 / 三原则） |
-| PUT | `/api/platforms/{id}/basic` | 保存平台基本信息 |
+| PUT | `/api/platforms/{id}/basic` | 首次保存平台基本信息（自动发布 V1）；已发布后返回 400，只能升版 |
+| POST | `/api/platforms/{id}/basic/upgrade` | 平台基本信息升版保存（写变更 + 冻结新版本，升版原因必填） |
 | GET | `/api/platforms/{id}/target` | 平台目标（本平台列 / 竞品列 / 对比列 / 实时竞争力与 LACU） |
 | PUT | `/api/platforms/{id}/target` | 保存平台目标 |
 | GET | `/api/platforms/{id}/system-target` | 系统&零部件性能目标（KC / 衬套目标 / 衬套刚度 / 衬套参数 / 液压衬套，结构 JSON 驱动） |
@@ -87,6 +88,10 @@ npm run typecheck  # vue-tsc --noEmit
 | GET | `/api/sub-projects/{id}/target-definition` | 目标定义整页（含实时计算的竞争力 / LACU） |
 | PUT | `/api/sub-projects/{id}/target-definition` | 目标定义保存 |
 | POST | `/api/sub-projects/{id}/target-definition/bds-fill` | BDS 分数自动填充目标值 |
+| GET | `/api/versions?owner_type=&owner_id=&scope=` | 版本列表（不含快照），按版本号倒序 |
+| POST | `/api/versions` | 升版：把当前工作区冻结为新版本（V2 起 `reason` 必填） |
+| GET | `/api/versions/{id}` | 版本详情（含快照 payload） |
+| POST | `/api/versions/{id}/restore` | 恢复历史版本到工作区（覆盖当前编辑态，不产生新版本） |
 | GET | `/api/vehicles` | 车辆库列表（`?q=` 搜索） |
 | GET | `/api/vehicles/{id}/values` | 单车各指标值（带入竞品列） |
 
@@ -112,8 +117,9 @@ python -m pytest -q
   8. 体系文件（占位）
 - 车型开发 → 开发策划、目标定义（已实现）。
 - 平台结构接口数据只在后端消费（供悬架/动力总成方案下拉、系统&零部件目标等页面使用），**不做独立前端页面**。
+- 版本管控：平台基本信息 / 平台目标 / 系统&零部件性能目标 / 开发策划 / 目标定义 五个页面页头都有「版本条」——显示当前最新版本与升版原因、升版（填原因）、历史版本列表、恢复到此版本；平台基本信息「只能升版不能直接改」。
 
 ## 本轮范围
 
-- 已做：车型看板（项目基础汇总）、平台开发（基本信息 + 平台目标 + 系统&零部件性能目标 KC/衬套）、车型开发（开发策划 + 目标定义）。
-- 暂不做：版本升级 / 快照、平台设置、数据对比、保存文档、系统&零部件性能目标的其它模块（硬点/悬置/球头等，待补充结构定义）、基础/拓展仿真设计、虚拟调校、实车验证内容、体系文件导出、邮件风险提示。
+- 已做：车型看板（项目基础汇总）、平台开发（基本信息 + 平台目标 + 系统&零部件性能目标 KC/衬套）、车型开发（开发策划 + 目标定义）、版本管控（升版 / 历史版本 / 恢复，覆盖平台基本信息、平台目标、系统目标、开发策划、目标定义）。
+- 暂不做：平台设置、数据对比、保存文档、系统&零部件性能目标的其它模块（硬点/悬置/球头等，待补充结构定义）、基础/拓展仿真设计、虚拟调校、实车验证内容、体系文件导出、邮件风险提示。

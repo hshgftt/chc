@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '@/api'
 import PanelSection from '@/components/common/PanelSection.vue'
+import VersionBar from '@/components/common/VersionBar.vue'
 
 const route = useRoute()
 const platformId = computed(() => Number(route.params.platformId))
@@ -11,6 +12,7 @@ const platformId = computed(() => Number(route.params.platformId))
 const data = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+const versionLatest = ref(0)
 
 const TEAM_LABELS: Record<string, string> = {
   platform_director: '平台总监',
@@ -46,10 +48,9 @@ async function load() {
   }
 }
 
-async function save() {
-  if (!data.value) return
+function buildPayload() {
   const b = data.value.basic
-  const payload = {
+  return {
     team: b.team,
     nodes: (b.nodes || []).filter((n: any) => (n.name || '').trim()),
     inputs: {
@@ -57,15 +58,26 @@ async function save() {
       input_files: (b.inputs.input_files || []).filter((f: any) => (f.file_no || '').trim() || (f.file_name || '').trim()),
     },
   }
+}
+
+// 首次保存：写工作区并自动发布 V1
+async function save() {
+  if (!data.value) return
   saving.value = true
   try {
-    data.value = await api.savePlatformBasic(platformId.value, payload)
-    ElMessage.success('保存成功')
+    data.value = await api.savePlatformBasic(platformId.value, buildPayload())
+    ElMessage.success('保存成功，已发布 V1')
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
     saving.value = false
   }
+}
+
+// 升版保存（由版本条触发）：写本次变更 + 冻结为新版本，原因必填
+async function upgradeSave(reason: string) {
+  if (!data.value) return
+  data.value = await api.upgradePlatformBasic(platformId.value, { ...buildPayload(), reason })
 }
 
 onMounted(load)
@@ -80,6 +92,15 @@ onMounted(load)
     <div class="header-spacer"></div>
     <span v-if="data?.platform" class="tag tag-blue">{{ data.platform.name }}</span>
     <span v-if="data?.platform?.platform_type" class="tag">{{ data.platform.platform_type }}</span>
+    <VersionBar
+      owner-type="platform"
+      :owner-id="platformId"
+      scope="platform.basic"
+      :upgrade-handler="upgradeSave"
+      @loaded="(v) => (versionLatest = v)"
+      @upgraded="load"
+      @restored="load"
+    />
   </header>
 
   <div class="page-body" v-loading="loading">
@@ -262,7 +283,10 @@ onMounted(load)
   </div>
 
   <div v-if="data" class="footer-bar">
-    <span class="form-hint">保存范围：平台基本信息（开发节点 / 开发团队 / 平台输入信息 / 平台方案三原则），写入 owner=platform 的 dataset_record。</span>
-    <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    <span class="form-hint">
+      <template v-if="versionLatest">平台输入与晋阶节点已发布（当前 V{{ versionLatest }}），只能升版不能直接改：修改后点击右上角「升版」并填写升版原因。</template>
+      <template v-else>首次保存会同时发布 V1；发布后只能升版修改。</template>
+    </span>
+    <el-button v-if="!versionLatest" type="primary" :loading="saving" @click="save">保存并发布 V1</el-button>
   </div>
 </template>

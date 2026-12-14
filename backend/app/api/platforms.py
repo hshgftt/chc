@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..schemas.platform import PlatformBasicIn, SystemTargetSaveIn
+from ..schemas.platform import PlatformBasicIn, PlatformBasicUpgradeIn, SystemTargetSaveIn
 from ..schemas.target import TargetSaveIn
 from ..services import platform_service, platform_target_service, system_target_service
 
@@ -38,7 +38,15 @@ def get_platform_basic(platform_id: int, db: Session = Depends(get_db)):
 
 @router.put("/{platform_id}/basic")
 def save_platform_basic(platform_id: int, payload: PlatformBasicIn, db: Session = Depends(get_db)):
+    """首次保存（自动发布 V1）；已发布后返回 400，必须走 /basic/upgrade。"""
     return platform_target_service.save_platform_basic(db, platform_id, payload)
+
+
+@router.post("/{platform_id}/basic/upgrade")
+def upgrade_platform_basic(platform_id: int, payload: PlatformBasicUpgradeIn, db: Session = Depends(get_db)):
+    """升版保存：写入本次变更并冻结为新版本（升版原因必填）。"""
+    basic = PlatformBasicIn(team=payload.team, nodes=payload.nodes, inputs=payload.inputs)
+    return platform_target_service.upgrade_platform_basic(db, platform_id, basic, payload.reason)
 
 
 @router.get("/{platform_id}/target")

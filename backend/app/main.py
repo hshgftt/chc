@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import config
-from .api import meta, platforms, projects, targets, vehicles
+from .api import meta, platforms, projects, targets, vehicles, versions
 from .database import engine
 from .models import Base
 
@@ -70,6 +70,7 @@ app.include_router(platforms.router, prefix="/api")
 app.include_router(projects.router, prefix="/api")
 app.include_router(targets.router, prefix="/api")
 app.include_router(vehicles.router, prefix="/api")
+app.include_router(versions.router, prefix="/api")
 app.include_router(meta.router, prefix="/api")
 
 # 生产模式：如果前端已构建，直接由后端托管（单端口访问）

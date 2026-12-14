@@ -10,10 +10,11 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domains import DS_PLATFORM_BASIC, OWNER_PLATFORM
+from ..domains import DS_PLATFORM_BASIC, OWNER_PLATFORM, SCOPE_PLATFORM_BASIC
 from ..models import Platform, PlatformStructureRow, Vehicle
 from ..schemas.platform import PlatformBasicIn
 from ..schemas.target import TargetSaveIn
+from . import version_service
 from .store import get_records, set_record
 from .target_service import get_target_matrix, save_target_matrix, serialize_vehicle
 
@@ -104,7 +105,8 @@ def get_platform_basic(db: Session, platform_id: int) -> dict:
     }
 
 
-def save_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn) -> dict:
+def write_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn) -> None:
+    """只写工作区（不校验版本锁、不提交），供首次发布 / 升版 / 版本恢复共用。"""
     platform = db.get(Platform, platform_id)
     if platform is None:
         raise LookupError("平台不存在")
@@ -112,7 +114,27 @@ def save_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn)
     # 清理空值节点
     data["nodes"] = [n for n in data.get("nodes") or [] if (n.get("name") or "").strip()]
     set_record(db, OWNER_PLATFORM, platform_id, DS_PLATFORM_BASIC, "main", data)
+    db.flush()
+
+
+def save_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn) -> dict:
+    """首次保存：写工作区并自动发布为 V1。已发布后不允许直接改，必须走 upgrade_platform_basic。"""
+    if version_service.latest_version(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC) >= 1:
+        raise ValueError("平台输入与晋阶节点已发布，只能通过「升版」修改（需填写升版原因）")
+    write_platform_basic(db, platform_id, payload)
     db.commit()
+    version_service.freeze(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC, reason=None)
+    return get_platform_basic(db, platform_id)
+
+
+def upgrade_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn, reason: str) -> dict:
+    """升版：把本次变更写入工作区并冻结为新版本（升版原因必填）。"""
+    text = (reason or "").strip()
+    if not text:
+        raise ValueError("升版必须填写升版原因")
+    write_platform_basic(db, platform_id, payload)
+    db.commit()
+    version_service.freeze(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC, reason=text)
     return get_platform_basic(db, platform_id)
 
 

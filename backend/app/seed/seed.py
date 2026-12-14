@@ -25,6 +25,9 @@ from ..domains import (
     OWNER_PROJECT,
     OWNER_SUB_PROJECT,
     OWNER_VEHICLE,
+    SCOPE_PLATFORM_BASIC,
+    SCOPE_PLATFORM_SYSTEM_TARGET,
+    SCOPE_PLATFORM_TARGET,
     TARGET_DATASET_CODES,
     VEHICLE_DATASET_PREFIX,
     target_dataset,
@@ -44,7 +47,7 @@ from ..models import (
     TargetEntity,
     Vehicle,
 )
-from ..services import platform_service
+from ..services import platform_service, version_service
 from .catalog_data import build_bds_presets, build_catalog
 
 
@@ -646,6 +649,47 @@ def seed_platform_system_targets(db: Session) -> int:
     return count
 
 
+def seed_platform_versions(db: Session) -> int:
+    """为演示平台写入初始版本 V1（幂等：该 scope 已有版本则跳过）。"""
+    pa = db.scalar(select(Platform).order_by(Platform.external_id).limit(1))
+    if pa is None:
+        return 0
+    checks = {
+        SCOPE_PLATFORM_BASIC: db.scalar(
+            select(DatasetRecord.id).where(
+                DatasetRecord.owner_type == OWNER_PLATFORM,
+                DatasetRecord.owner_id == pa.id,
+                DatasetRecord.dataset == DS_PLATFORM_BASIC,
+            ).limit(1)
+        ),
+        SCOPE_PLATFORM_TARGET: db.scalar(
+            select(MatrixCell.id).where(
+                MatrixCell.owner_type == OWNER_PLATFORM,
+                MatrixCell.owner_id == pa.id,
+                MatrixCell.dataset.in_(TARGET_DATASET_CODES),
+            ).limit(1)
+        ),
+        SCOPE_PLATFORM_SYSTEM_TARGET: db.scalar(
+            select(MatrixCell.id).where(
+                MatrixCell.owner_type == OWNER_PLATFORM,
+                MatrixCell.owner_id == pa.id,
+                MatrixCell.dataset.like("system.%"),
+            ).limit(1)
+        ),
+    }
+    count = 0
+    for scope, has_data in checks.items():
+        if not has_data:
+            continue
+        if version_service.latest_version(db, OWNER_PLATFORM, pa.id, scope) >= 1:
+            continue
+        version_service.freeze(
+            db, OWNER_PLATFORM, pa.id, scope, reason="初始版本", created_by="seed"
+        )
+        count += 1
+    return count
+
+
 def seed_all(db: Session) -> dict:
     return {
         "catalog_items": seed_catalog(db),
@@ -655,6 +699,7 @@ def seed_all(db: Session) -> dict:
         "demo_project_id": seed_demo_project(db),
         "platform_development": seed_platform_development(db),
         "system_targets": seed_platform_system_targets(db),
+        "platform_versions": seed_platform_versions(db),
     }
 
 

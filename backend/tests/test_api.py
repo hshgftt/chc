@@ -331,7 +331,7 @@ def test_rules_unit():
 
 def test_platform_basic(client):
     platforms = client.get("/api/platforms").json()["items"]
-    pa = platforms[0]["id"]
+    pa, pb = platforms[0]["id"], platforms[1]["id"]
     basic = client.get(f"/api/platforms/{pa}/basic").json()
     assert basic["platform"]["name"] == "示例平台A"
     assert basic["basic"]["team"]["platform_director"] == "陈总监"
@@ -340,17 +340,24 @@ def test_platform_basic(client):
     assert basic["options"]["suspension_schemes"]
     assert basic["options"]["powertrain_schemes"]
 
+    # 平台 B 尚未发布：首次保存写工作区并自动发布 V1
     payload = {
-        "team": {**basic["basic"]["team"], "platform_vd_supervisor": "新主管"},
-        "nodes": basic["basic"]["nodes"] + [{"name": "  ", "plan_date": "2027-01-01"}],
-        "inputs": {**basic["basic"]["inputs"], "platform_scheme": "更新后的平台方案"},
+        "team": {"platform_director": "李总监"},
+        "nodes": [{"name": "平台立项", "plan_date": "2026-01-01"}, {"name": "  ", "plan_date": "2027-01-01"}],
+        "inputs": {"platform_scheme": "首个平台方案"},
     }
-    r = client.put(f"/api/platforms/{pa}/basic", json=payload)
+    r = client.put(f"/api/platforms/{pb}/basic", json=payload)
     assert r.status_code == 200, r.text
     saved = r.json()
-    assert saved["basic"]["team"]["platform_vd_supervisor"] == "新主管"
-    assert saved["basic"]["inputs"]["platform_scheme"] == "更新后的平台方案"
-    assert len(saved["basic"]["nodes"]) == 4  # 空名节点被清理
+    assert saved["basic"]["team"]["platform_director"] == "李总监"
+    assert saved["basic"]["inputs"]["platform_scheme"] == "首个平台方案"
+    assert len(saved["basic"]["nodes"]) == 1  # 空名节点被清理
+    v = client.get("/api/versions", params={"owner_type": "platform", "owner_id": pb, "scope": "platform.basic"}).json()
+    assert v["latest_version"] == 1 and v["items"][0]["reason"] is None
+
+    # 已发布后不允许直接改，必须走升版
+    r = client.put(f"/api/platforms/{pb}/basic", json=payload)
+    assert r.status_code == 400 and "升版" in r.json()["detail"]
 
     assert client.get("/api/platforms/999/basic").status_code == 404
 
@@ -483,3 +490,151 @@ def test_system_target_kc_and_bushing(client):
     ):
         rr = client.put(f"/api/platforms/{pa}/system-target", json=bad)
         assert rr.status_code == 400, rr.text
+
+
+# ---------------------------------------------------------------- 版本管控（升版 / 历史版本 / 恢复）
+def _versions(client, owner_type, owner_id, scope):
+    r = client.get(
+        "/api/versions",
+        params={"owner_type": owner_type, "owner_id": owner_id, "scope": scope},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_platform_basic_version_lock_and_upgrade(client):
+    pa = client.get("/api/platforms").json()["items"][0]["id"]
+
+    # 种子已发布 V1
+    v = _versions(client, "platform", pa, "platform.basic")
+    assert v["latest_version"] == 1 and v["scope_label"] == "平台基本信息"
+    assert v["items"][0]["reason"] == "初始版本" and v["items"][0]["is_latest"] is True
+
+    basic = client.get(f"/api/platforms/{pa}/basic").json()["basic"]
+    original_date = basic["nodes"][0]["actual_date"]
+    payload = {"team": basic["team"], "nodes": basic["nodes"], "inputs": basic["inputs"]}
+
+    # 已发布：直接保存被拒（只能升版）
+    r = client.put(f"/api/platforms/{pa}/basic", json=payload)
+    assert r.status_code == 400 and "升版" in r.json()["detail"]
+
+    # 升版不填原因 → 400
+    changed = dict(payload)
+    changed["nodes"] = [dict(n) for n in payload["nodes"]]
+    changed["nodes"][0]["actual_date"] = "2025-10-08"
+    r = client.post(f"/api/platforms/{pa}/basic/upgrade", json={**changed, "reason": "  "})
+    assert r.status_code == 400 and "升版原因" in r.json()["detail"]
+
+    # 升版成功 → V2
+    r = client.post(f"/api/platforms/{pa}/basic/upgrade", json={**changed, "reason": "立项节点实际日期修正"})
+    assert r.status_code == 200, r.text
+    assert r.json()["basic"]["nodes"][0]["actual_date"] == "2025-10-08"
+    v2 = _versions(client, "platform", pa, "platform.basic")
+    assert v2["latest_version"] == 2
+    assert [i["version"] for i in v2["items"]] == [2, 1]
+    assert v2["items"][0]["reason"] == "立项节点实际日期修正"
+    assert v2["items"][1]["reason"] == "初始版本"
+
+    # 恢复到 V1 → 工作区回到旧值（不产生新版本）
+    v1_id = next(i["id"] for i in v2["items"] if i["version"] == 1)
+    r = client.post(f"/api/versions/{v1_id}/restore")
+    assert r.status_code == 200, r.text
+    assert r.json()["restored"] is True and r.json()["version"] == 1
+    basic2 = client.get(f"/api/platforms/{pa}/basic").json()["basic"]
+    assert basic2["nodes"][0]["actual_date"] == original_date
+    assert _versions(client, "platform", pa, "platform.basic")["latest_version"] == 2
+
+    # 非法参数：未知版本域 / 主体类型不匹配 / 版本不存在
+    assert client.get("/api/versions", params={"owner_type": "platform", "owner_id": pa, "scope": "nope"}).status_code == 400
+    assert client.get("/api/versions", params={"owner_type": "project", "owner_id": 1, "scope": "platform.basic"}).status_code == 400
+    assert client.post("/api/versions/99999/restore").status_code == 404
+
+
+def test_version_freeze_and_restore_target(client):
+    pa = client.get("/api/platforms").json()["items"][0]["id"]
+    assert _versions(client, "platform", pa, "platform.target")["latest_version"] == 1
+
+    t = client.get(f"/api/platforms/{pa}/target").json()
+    self_key = t["entities"][0]["key"]
+    before = next(d for d in t["datasets"] if d["code"] == "target.subjective_l1")["cells"]["comfort"][self_key]["raw_value"]
+
+    # 改主观舒适分
+    p1 = _target_payload(t)
+    p1["cells"]["target.subjective_l1"]["comfort"][self_key] = {"raw_value": "8.6", "format": None}
+    assert client.put(f"/api/platforms/{pa}/target", json=p1).status_code == 200
+
+    # 升版：V2 起原因必填
+    r = client.post("/api/versions", json={"owner_type": "platform", "owner_id": pa, "scope": "platform.target"})
+    assert r.status_code == 400 and "升版原因" in r.json()["detail"]
+    r = client.post(
+        "/api/versions",
+        json={"owner_type": "platform", "owner_id": pa, "scope": "platform.target", "reason": "舒适目标上调"},
+    )
+    assert r.status_code == 200, r.text
+    v2_id = r.json()["id"]
+    assert r.json()["version"] == 2 and r.json()["reason"] == "舒适目标上调"
+
+    # 再改一次（不升版），然后恢复到 V2 → 回到 8.6
+    t2 = client.get(f"/api/platforms/{pa}/target").json()
+    p2 = _target_payload(t2)
+    p2["cells"]["target.subjective_l1"]["comfort"][self_key] = {"raw_value": "9.0", "format": None}
+    assert client.put(f"/api/platforms/{pa}/target", json=p2).status_code == 200
+    detail = client.get(f"/api/versions/{v2_id}").json()
+    assert detail["payload"]["cells"]["target.subjective_l1"]["comfort"][self_key]["raw_value"] == "8.6"
+    assert client.post(f"/api/versions/{v2_id}/restore").status_code == 200
+    after = client.get(f"/api/platforms/{pa}/target").json()
+    val = next(d for d in after["datasets"] if d["code"] == "target.subjective_l1")["cells"]["comfort"][self_key]["raw_value"]
+    assert val == "8.6" and before != "8.6"
+
+
+def test_version_planning_freeze_and_restore(client):
+    # 开发策划：V1 首发不填原因也可
+    r = client.post("/api/versions", json={"owner_type": "project", "owner_id": 1, "scope": "planning"})
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 1 and r.json()["reason"] is None
+
+    data = _planning(client)
+    original_name = data["project"]["name"]
+    payload = {
+        "project": data["project"],
+        "sub_projects": data["sub_projects"],
+        "support_files": data["support_files"],
+    }
+    payload["project"]["name"] = "示例车型项目（升版前）"
+    r = client.put("/api/projects/1/planning", json=payload)
+    assert r.status_code == 200, r.text
+    assert r.json()["project"]["name"] == "示例车型项目（升版前）"
+
+    # 第二次升版必须填原因
+    assert client.post("/api/versions", json={"owner_type": "project", "owner_id": 1, "scope": "planning"}).status_code == 400
+    r = client.post(
+        "/api/versions",
+        json={"owner_type": "project", "owner_id": 1, "scope": "planning", "reason": "项目名称变更"},
+    )
+    assert r.status_code == 200 and r.json()["version"] == 2
+
+    # 恢复到 V1 → 项目名回到初始值，子项目数量与内容保持
+    v1_id = next(i["id"] for i in _versions(client, "project", 1, "planning")["items"] if i["version"] == 1)
+    assert client.post(f"/api/versions/{v1_id}/restore").status_code == 200
+    restored = _planning(client)
+    assert restored["project"]["name"] == original_name
+    assert len(restored["sub_projects"]) == len(data["sub_projects"])
+    assert len(restored["sub_projects"][0]["tuning_plans"]) == len(data["sub_projects"][0]["tuning_plans"])
+
+
+def test_version_system_target_snapshot(client):
+    pa = client.get("/api/platforms").json()["items"][0]["id"]
+    assert _versions(client, "platform", pa, "platform.system_target")["latest_version"] == 1
+    cells = {"system.bushingStiffness": {"BU_F_01|静刚度": {"X": "1300"}}}
+    assert client.put(f"/api/platforms/{pa}/system-target", json={"cells": cells}).status_code == 200
+    r = client.post(
+        "/api/versions",
+        json={"owner_type": "platform", "owner_id": pa, "scope": "platform.system_target", "reason": "刚度目标调整"},
+    )
+    assert r.status_code == 200 and r.json()["version"] == 2
+    # 改回 1100 后恢复 V2 → 1300
+    assert client.put(f"/api/platforms/{pa}/system-target", json={"cells": {"system.bushingStiffness": {"BU_F_01|静刚度": {"X": "1100"}}}}).status_code == 200
+    assert client.post(f"/api/versions/{r.json()['id']}/restore").status_code == 200
+    data = client.get(f"/api/platforms/{pa}/system-target").json()
+    stiff = next(m for m in data["modules"] if m["module_key"] == "bushingStiffness")
+    assert stiff["sections"][0]["rows"][0]["cells"]["X"] == "1300"

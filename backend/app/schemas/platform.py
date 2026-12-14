@@ -52,6 +52,12 @@ class PlatformBasicIn(BaseModel):
     inputs: PlatformInputsIn = Field(default_factory=PlatformInputsIn)
 
 
+class PlatformBasicUpgradeIn(PlatformBasicIn):
+    """平台基本信息升版：在保存内容基础上必须填写升版原因。"""
+
+    reason: str = ""
+
+
 class SystemTargetSaveIn(BaseModel):
     """系统&零部件性能目标保存：dataset -> row_key -> col_key -> 文本值。"""
 

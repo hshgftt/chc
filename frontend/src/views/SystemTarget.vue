@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '@/api'
 import PanelSection from '@/components/common/PanelSection.vue'
+import VersionBar from '@/components/common/VersionBar.vue'
 
 const route = useRoute()
 const platformId = computed(() => Number(route.params.platformId))
@@ -69,6 +70,12 @@ onMounted(load)
     <div class="header-spacer"></div>
     <span v-if="data?.platform" class="tag tag-blue">{{ data.platform.name }}</span>
     <span class="tag">结构驱动</span>
+    <VersionBar
+      owner-type="platform"
+      :owner-id="platformId"
+      scope="platform.system_target"
+      @restored="load"
+    />
   </header>
 
   <div class="page-body" v-loading="loading">

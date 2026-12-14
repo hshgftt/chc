@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as api from '@/api'
 import PanelSection from '@/components/common/PanelSection.vue'
+import VersionBar from '@/components/common/VersionBar.vue'
 import StylePositionPanel from '@/components/target/StylePositionPanel.vue'
 import VehicleBasicTable from '@/components/target/VehicleBasicTable.vue'
 import SubjectiveTable from '@/components/target/SubjectiveTable.vue'
@@ -170,6 +171,12 @@ onMounted(loadTarget)
     <div class="header-spacer"></div>
     <span v-if="data?.platform" class="tag tag-blue">{{ data.platform.name }}</span>
     <span v-if="data?.platform?.platform_type" class="tag">{{ data.platform.platform_type }}</span>
+    <VersionBar
+      owner-type="platform"
+      :owner-id="platformId"
+      scope="platform.target"
+      @restored="loadTarget"
+    />
   </header>
 
   <div class="page-body target-body" v-loading="loading">

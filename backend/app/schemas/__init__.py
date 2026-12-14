@@ -1,6 +1,14 @@
-from .platform import PlatformBasicIn, PlatformInputsIn, PlatformNodeIn, PlatformTeamIn, SystemTargetSaveIn
+from .platform import (
+    PlatformBasicIn,
+    PlatformBasicUpgradeIn,
+    PlatformInputsIn,
+    PlatformNodeIn,
+    PlatformTeamIn,
+    SystemTargetSaveIn,
+)
 from .planning import PlanningSaveIn, ProjectIn, SubProjectIn, VehicleParamIn
 from .target import BdsFillIn, CellIn, CustomMetricIn, EntityIn, TargetDefinitionIn, TargetSaveIn
+from .version import VersionCreateIn, VersionReasonIn
 
 __all__ = [
     "PlanningSaveIn",
@@ -14,8 +22,11 @@ __all__ = [
     "CustomMetricIn",
     "BdsFillIn",
     "PlatformBasicIn",
+    "PlatformBasicUpgradeIn",
     "PlatformInputsIn",
     "PlatformNodeIn",
     "PlatformTeamIn",
     "SystemTargetSaveIn",
+    "VersionCreateIn",
+    "VersionReasonIn",
 ]

@@ -887,3 +887,95 @@ body {
   color: #1d4ed8;
   font-weight: 600;
 }
+
+/* ---------------- 版本条（升版 / 历史版本 / 恢复） ---------------- */
+.version-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--vd-border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.version-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--vd-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.version-chip.small {
+  min-width: 28px;
+  height: 20px;
+  font-size: 11px;
+}
+
+.version-chip.muted {
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.version-meta {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--vd-text-2);
+}
+
+.version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.version-list-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vd-text-2);
+}
+
+.version-item {
+  padding: 8px 10px;
+  border: 1px solid var(--vd-border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.version-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.version-time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--vd-muted);
+}
+
+.version-reason {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--vd-text);
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.version-actions {
+  margin-top: 2px;
+  text-align: right;
+}

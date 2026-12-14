@@ -7,7 +7,7 @@ from typing import Any, Iterable
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from ..models import DatasetRecord, MatrixCell
+from ..models import DataVersion, DatasetRecord, MatrixCell
 
 
 def new_key(prefix: str = "r") -> str:
@@ -141,7 +141,7 @@ def replace_cells(
 
 
 def delete_owner_data(db: Session, owner_type: str, owner_ids: Iterable[int]) -> None:
-    """主体删除时清理多态数据层（matrix_cell / dataset_record 没有物理外键）。"""
+    """主体删除时清理多态数据层（matrix_cell / dataset_record / data_version 没有物理外键）。"""
     ids = list(owner_ids)
     if not ids:
         return
@@ -151,5 +151,10 @@ def delete_owner_data(db: Session, owner_type: str, owner_ids: Iterable[int]) ->
     db.execute(
         delete(DatasetRecord).where(
             DatasetRecord.owner_type == owner_type, DatasetRecord.owner_id.in_(ids)
+        )
+    )
+    db.execute(
+        delete(DataVersion).where(
+            DataVersion.owner_type == owner_type, DataVersion.owner_id.in_(ids)
         )
     )

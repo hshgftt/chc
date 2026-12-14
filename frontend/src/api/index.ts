@@ -7,6 +7,8 @@ export const getPlatformStructure = (id: number) => http.get<any, any>(`/platfor
 export const getPlatformOptions = (id: number) => http.get<any, any>(`/platforms/${id}/options`)
 export const getPlatformBasic = (id: number) => http.get<any, any>(`/platforms/${id}/basic`)
 export const savePlatformBasic = (id: number, payload: any) => http.put<any, any>(`/platforms/${id}/basic`, payload)
+export const upgradePlatformBasic = (id: number, payload: any) =>
+  http.post<any, any>(`/platforms/${id}/basic/upgrade`, payload)
 export const getPlatformTarget = (id: number) => http.get<any, any>(`/platforms/${id}/target`)
 export const savePlatformTarget = (id: number, payload: any) => http.put<any, any>(`/platforms/${id}/target`, payload)
 export const getSystemTarget = (id: number) => http.get<any, any>(`/platforms/${id}/system-target`)
@@ -33,3 +35,11 @@ export const listVehicles = (q?: string) => http.get<any, any>('/vehicles', { pa
 export const getVehicleValues = (vehicleId: number) => http.get<any, any>(`/vehicles/${vehicleId}/values`)
 
 export const getMeta = () => http.get<any, any>('/meta')
+
+// ---------------- 版本管控（升版 / 历史版本 / 恢复） ----------------
+export const listVersions = (ownerType: string, ownerId: number, scope: string) =>
+  http.get<any, any>('/versions', { params: { owner_type: ownerType, owner_id: ownerId, scope } })
+export const createVersion = (payload: { owner_type: string; owner_id: number; scope: string; reason?: string | null }) =>
+  http.post<any, any>('/versions', payload)
+export const getVersion = (versionId: number) => http.get<any, any>(`/versions/${versionId}`)
+export const restoreVersion = (versionId: number) => http.post<any, any>(`/versions/${versionId}/restore`)
