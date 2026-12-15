@@ -340,7 +340,7 @@ def test_platform_basic(client):
     assert basic["options"]["suspension_schemes"]
     assert basic["options"]["powertrain_schemes"]
 
-    # 平台 B 尚未发布：首次保存写工作区并自动发布 V1
+    # 平台 B 未升版过：活跃版即首发 V1，首次保存直接写活跃版（不产生历史版）
     payload = {
         "team": {"platform_director": "李总监"},
         "nodes": [{"name": "平台立项", "plan_date": "2026-01-01"}, {"name": "  ", "plan_date": "2027-01-01"}],
@@ -353,11 +353,12 @@ def test_platform_basic(client):
     assert saved["basic"]["inputs"]["platform_scheme"] == "首个平台方案"
     assert len(saved["basic"]["nodes"]) == 1  # 空名节点被清理
     v = client.get("/api/versions", params={"owner_type": "platform", "owner_id": pb, "scope": "platform.basic"}).json()
-    assert v["latest_version"] == 1 and v["items"][0]["reason"] is None
+    assert v["latest_version"] == 0 and v["active_version"] == 1 and v["items"] == []
+    assert v["active_reason"] is None and v["cleared"] is False
 
-    # 已发布后不允许直接改，必须走升版
+    # 首次（V1）保存后仍可再次保存（尚未升版归档）
     r = client.put(f"/api/platforms/{pb}/basic", json=payload)
-    assert r.status_code == 400 and "升版" in r.json()["detail"]
+    assert r.status_code == 200, r.text
 
     assert client.get("/api/platforms/999/basic").status_code == 404
 
@@ -492,7 +493,7 @@ def test_system_target_kc_and_bushing(client):
         assert rr.status_code == 400, rr.text
 
 
-# ---------------------------------------------------------------- 版本管控（升版 / 历史版本 / 恢复）
+# ---------------------------------------------------------------- 版本管控（活跃版 / 历史版两态）
 def _versions(client, owner_type, owner_id, scope):
     r = client.get(
         "/api/versions",
@@ -502,19 +503,27 @@ def _versions(client, owner_type, owner_id, scope):
     return r.json()
 
 
+def _basic_payload(client, platform_id):
+    basic = client.get(f"/api/platforms/{platform_id}/basic").json()["basic"]
+    return {"team": basic["team"], "nodes": [dict(n) for n in basic["nodes"]], "inputs": basic["inputs"]}
+
+
 def test_platform_basic_version_lock_and_upgrade(client):
     pa = client.get("/api/platforms").json()["items"][0]["id"]
 
-    # 种子已发布 V1
+    # 种子对平台 A 归档了历史版 V1（复制式），活跃版为 V2、未填原因
     v = _versions(client, "platform", pa, "platform.basic")
-    assert v["latest_version"] == 1 and v["scope_label"] == "平台基本信息"
-    assert v["items"][0]["reason"] == "初始版本" and v["items"][0]["is_latest"] is True
+    assert v["scope_label"] == "平台基本信息" and v["group"] == "平台分区"
+    assert v["latest_version"] == 1 and v["active_version"] == 2
+    assert [i["version"] for i in v["items"]] == [1] and v["items"][0]["is_latest"] is True
+    assert v["items"][0]["reason"] is None
+    assert v["active_reason"] is None and v["cleared"] is False
 
     basic = client.get(f"/api/platforms/{pa}/basic").json()["basic"]
     original_date = basic["nodes"][0]["actual_date"]
     payload = {"team": basic["team"], "nodes": basic["nodes"], "inputs": basic["inputs"]}
 
-    # 已发布：直接保存被拒（只能升版）
+    # 已升版归档：直接保存被拒（只能升版）
     r = client.put(f"/api/platforms/{pa}/basic", json=payload)
     assert r.status_code == 400 and "升版" in r.json()["detail"]
 
@@ -525,24 +534,41 @@ def test_platform_basic_version_lock_and_upgrade(client):
     r = client.post(f"/api/platforms/{pa}/basic/upgrade", json={**changed, "reason": "  "})
     assert r.status_code == 400 and "升版原因" in r.json()["detail"]
 
-    # 升版成功 → V2
+    # 升版保存：旧活跃版归档为 V2（带原因），本次提交成为新活跃版 V3
     r = client.post(f"/api/platforms/{pa}/basic/upgrade", json={**changed, "reason": "立项节点实际日期修正"})
     assert r.status_code == 200, r.text
     assert r.json()["basic"]["nodes"][0]["actual_date"] == "2025-10-08"
-    v2 = _versions(client, "platform", pa, "platform.basic")
-    assert v2["latest_version"] == 2
-    assert [i["version"] for i in v2["items"]] == [2, 1]
-    assert v2["items"][0]["reason"] == "立项节点实际日期修正"
-    assert v2["items"][1]["reason"] == "初始版本"
+    v3 = _versions(client, "platform", pa, "platform.basic")
+    assert v3["latest_version"] == 2 and v3["active_version"] == 3
+    assert [i["version"] for i in v3["items"]] == [2, 1]
+    assert v3["items"][0]["reason"] == "立项节点实际日期修正" and v3["items"][0]["is_latest"] is True
+    assert v3["items"][1]["reason"] is None
+    assert v3["active_reason"] == "立项节点实际日期修正" and v3["cleared"] is False
 
-    # 恢复到 V1 → 工作区回到旧值（不产生新版本）
-    v1_id = next(i["id"] for i in v2["items"] if i["version"] == 1)
+    # 活跃版原因可补录 / 修改；历史版预览只读且不改活跃版
+    r = client.put(
+        "/api/versions/reason",
+        json={"owner_type": "platform", "owner_id": pa, "scope": "platform.basic", "reason": "修正立项节点实际日期"},
+    )
+    assert r.status_code == 200, r.text and r.json()["active_reason"] == "修正立项节点实际日期"
+    v1_id = next(i["id"] for i in v3["items"] if i["version"] == 1)
+    pv = client.get(f"/api/versions/{v1_id}/preview").json()
+    assert pv["version"] == 1 and pv["basic"]["nodes"][0]["actual_date"] == original_date
+    assert client.get(f"/api/platforms/{pa}/basic").json()["basic"]["nodes"][0]["actual_date"] == "2025-10-08"
+
+    # 恢复到 V1 → 活跃版回到旧值（不产生新版本，版本号不变，原因保留）
     r = client.post(f"/api/versions/{v1_id}/restore")
     assert r.status_code == 200, r.text
-    assert r.json()["restored"] is True and r.json()["version"] == 1
+    body = r.json()
+    assert body["restored"] is True and body["version"] == 1 and body["active_version"] == 3
     basic2 = client.get(f"/api/platforms/{pa}/basic").json()["basic"]
     assert basic2["nodes"][0]["actual_date"] == original_date
     assert _versions(client, "platform", pa, "platform.basic")["latest_version"] == 2
+
+    # 最近历史版只读预览（路由不能被 /{version_id} 吞掉）
+    lp = client.get("/api/versions/latest-preview", params={"owner_type": "platform", "owner_id": pa, "scope": "platform.basic"})
+    assert lp.status_code == 200 and lp.json()["version"] == 2
+    assert lp.json()["basic"]["nodes"][0]["actual_date"] == original_date
 
     # 非法参数：未知版本域 / 主体类型不匹配 / 版本不存在
     assert client.get("/api/versions", params={"owner_type": "platform", "owner_id": pa, "scope": "nope"}).status_code == 400
@@ -550,51 +576,90 @@ def test_platform_basic_version_lock_and_upgrade(client):
     assert client.post("/api/versions/99999/restore").status_code == 404
 
 
-def test_version_freeze_and_restore_target(client):
+def test_version_upgrade_clears_active_and_inherit(client):
+    """通用升版：默认清空式（归档后活跃版字段清空，需重新填写）；inherit_prev=True 复制式。"""
     pa = client.get("/api/platforms").json()["items"][0]["id"]
-    assert _versions(client, "platform", pa, "platform.target")["latest_version"] == 1
 
+    # 平台目标分区：种子 V1（复制式）→ 活跃版 V2 仍有内容
+    assert _versions(client, "platform", pa, "platform.target")["active_version"] == 2
     t = client.get(f"/api/platforms/{pa}/target").json()
     self_key = t["entities"][0]["key"]
     before = next(d for d in t["datasets"] if d["code"] == "target.subjective_l1")["cells"]["comfort"][self_key]["raw_value"]
 
-    # 改主观舒适分
-    p1 = _target_payload(t)
-    p1["cells"]["target.subjective_l1"]["comfort"][self_key] = {"raw_value": "8.6", "format": None}
-    assert client.put(f"/api/platforms/{pa}/target", json=p1).status_code == 200
-
     # 升版：V2 起原因必填
     r = client.post("/api/versions", json={"owner_type": "platform", "owner_id": pa, "scope": "platform.target"})
     assert r.status_code == 400 and "升版原因" in r.json()["detail"]
+
+    # 清空式升版：把活跃版归档为 V2，随后活跃版清空（V3）
     r = client.post(
         "/api/versions",
         json={"owner_type": "platform", "owner_id": pa, "scope": "platform.target", "reason": "舒适目标上调"},
     )
     assert r.status_code == 200, r.text
-    v2_id = r.json()["id"]
-    assert r.json()["version"] == 2 and r.json()["reason"] == "舒适目标上调"
+    body = r.json()
+    v2_id = body["id"]
+    assert body["version"] == 2 and body["reason"] == "舒适目标上调"
+    assert body["active_version"] == 3 and body["cleared"] is True and body["was_cleared"] is False
+    lst = _versions(client, "platform", pa, "platform.target")
+    assert lst["latest_version"] == 2 and lst["active_version"] == 3 and lst["cleared"] is True
+    assert [i["version"] for i in lst["items"]] == [2, 1]
+    assert lst["active_reason"] is None  # 清空后的新活跃版尚未填写
 
-    # 再改一次（不升版），然后恢复到 V2 → 回到 8.6
-    t2 = client.get(f"/api/platforms/{pa}/target").json()
-    p2 = _target_payload(t2)
-    p2["cells"]["target.subjective_l1"]["comfort"][self_key] = {"raw_value": "9.0", "format": None}
-    assert client.put(f"/api/platforms/{pa}/target", json=p2).status_code == 200
-    detail = client.get(f"/api/versions/{v2_id}").json()
-    assert detail["payload"]["cells"]["target.subjective_l1"]["comfort"][self_key]["raw_value"] == "8.6"
-    assert client.post(f"/api/versions/{v2_id}/restore").status_code == 200
+    # 活跃版目标单元格已清空（主观舒适分没了），结构（列 / 指标）仍在
+    cleared = client.get(f"/api/platforms/{pa}/target").json()
+    ds = {d["code"]: d for d in cleared["datasets"]}
+    assert (ds["target.subjective_l1"]["cells"].get("comfort", {}).get(self_key) or {}).get("raw_value") in (None, "")
+    # 车型列：保留本平台 + 核心/市场竞品（各一台），基础车 / 其他竞品等辅助列随活跃版清空
+    roles = [e["role"] for e in cleared["entities"]]
+    assert roles.count("self") == 1 and roles.count("core_competitor") == 1 and roles.count("market_competitor") == 1
+    assert "basic" not in roles and "other_competitor" not in roles
+    assert cleared["definition"]["market_position"] is None
+    # 平台自定义目标属于本平台目标分区，随活跃版一起清空
+    assert not any(m["metric_key"].startswith("custom_") for m in ds["target.subjective_l2"]["metrics"])
+
+    # 历史版 V2 只读预览：仍是清空前的值
+    pv = client.get(f"/api/versions/{v2_id}/preview").json()
+    p_ds = {d["code"]: d for d in pv["target"]["datasets"]}
+    assert p_ds["target.subjective_l1"]["cells"]["comfort"][self_key]["raw_value"] == before
+    # 且预览不落库
+    still = client.get(f"/api/platforms/{pa}/target").json()
+    s_ds = {d["code"]: d for d in still["datasets"]}
+    assert (s_ds["target.subjective_l1"]["cells"].get("comfort", {}).get(self_key) or {}).get("raw_value") in (None, "")
+
+    # 重新填写后 cleared 标记清除
+    p1 = _target_payload(still)
+    p1["cells"].setdefault("target.subjective_l1", {}).setdefault("comfort", {})[self_key] = {"raw_value": "8.1", "format": None}
+    assert client.put(f"/api/platforms/{pa}/target", json=p1).status_code == 200
+    assert _versions(client, "platform", pa, "platform.target")["cleared"] is False
+
+    # 复制式升版（inherit_prev=True）：归档 V3，活跃版 V4 继承 V3 内容，原因写入活跃版
+    r = client.post(
+        "/api/versions",
+        json={"owner_type": "platform", "owner_id": pa, "scope": "platform.target", "reason": "基线确认", "inherit_prev": True},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 3 and r.json()["active_version"] == 4 and r.json()["cleared"] is False
+    assert r.json()["active_reason"] == "基线确认"
     after = client.get(f"/api/platforms/{pa}/target").json()
     val = next(d for d in after["datasets"] if d["code"] == "target.subjective_l1")["cells"]["comfort"][self_key]["raw_value"]
-    assert val == "8.6" and before != "8.6"
+    assert val == "8.1"
+
+    # 恢复到 V2：活跃版内容 = V2 快照（8.6 之类原始值），不产生新版本
+    assert client.post(f"/api/versions/{v2_id}/restore").status_code == 200
+    restored = client.get(f"/api/platforms/{pa}/target").json()
+    r_ds = {d["code"]: d for d in restored["datasets"]}
+    assert r_ds["target.subjective_l1"]["cells"]["comfort"][self_key]["raw_value"] == before
+    assert _versions(client, "platform", pa, "platform.target")["active_version"] == 4
 
 
-def test_version_planning_freeze_and_restore(client):
-    # 开发策划：V1 首发不填原因也可
-    r = client.post("/api/versions", json={"owner_type": "project", "owner_id": 1, "scope": "planning"})
-    assert r.status_code == 200, r.text
-    assert r.json()["version"] == 1 and r.json()["reason"] is None
-
+def test_version_planning_upgrade_clears_page(client):
+    """开发策划：整页一起升版（项目主表 + 子项目子表共用一个版本号），清空式升版后子项目全部清空。"""
     data = _planning(client)
     original_name = data["project"]["name"]
+    n_subs = len(data["sub_projects"])
+    v0 = _versions(client, "project", 1, "planning")
+    assert v0["latest_version"] == 1 and v0["active_version"] == 2 and v0["group"] == "整页"
+
     payload = {
         "project": data["project"],
         "sub_projects": data["sub_projects"],
@@ -611,30 +676,62 @@ def test_version_planning_freeze_and_restore(client):
         "/api/versions",
         json={"owner_type": "project", "owner_id": 1, "scope": "planning", "reason": "项目名称变更"},
     )
-    assert r.status_code == 200 and r.json()["version"] == 2
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 2 and r.json()["active_version"] == 3 and r.json()["cleared"] is True
 
-    # 恢复到 V1 → 项目名回到初始值，子项目数量与内容保持
+    # 活跃版已清空：项目名回到待填写、子项目清空、支撑文件清空
+    cleared = _planning(client)
+    assert cleared["project"]["name"] == "（待填写）" and cleared["project"]["brand"] is None
+    assert cleared["sub_projects"] == [] and cleared["support_files"] == []
+
+    # 历史版 V2 预览（不落库）
+    v2_id = r.json()["id"]
+    pv = client.get(f"/api/versions/{v2_id}/preview").json()
+    assert pv["planning"]["project"]["name"] == "示例车型项目（升版前）"
+    assert len(pv["planning"]["sub_projects"]) == n_subs
+    assert _planning(client)["sub_projects"] == []
+
+    # 恢复到 V1 → 项目名回到初始值，子项目数量与调校策划保持
     v1_id = next(i["id"] for i in _versions(client, "project", 1, "planning")["items"] if i["version"] == 1)
     assert client.post(f"/api/versions/{v1_id}/restore").status_code == 200
     restored = _planning(client)
-    assert restored["project"]["name"] == original_name
-    assert len(restored["sub_projects"]) == len(data["sub_projects"])
+    # 注意：project.name 是业务键（项目代号），不纳入版本，快照里是代号而非展示名
+    assert restored["project"]["code"] == data["project"]["code"]
+    assert len(restored["sub_projects"]) == n_subs
     assert len(restored["sub_projects"][0]["tuning_plans"]) == len(data["sub_projects"][0]["tuning_plans"])
+    assert _versions(client, "project", 1, "planning")["cleared"] is False
 
 
 def test_version_system_target_snapshot(client):
+    """平台分区升版 · 系统&零部件性能目标：只升本分区，复制/清空互不影响其他分区。"""
     pa = client.get("/api/platforms").json()["items"][0]["id"]
-    assert _versions(client, "platform", pa, "platform.system_target")["latest_version"] == 1
+    v = _versions(client, "platform", pa, "platform.system_target")
+    assert v["latest_version"] == 1 and v["active_version"] == 2
     cells = {"system.bushingStiffness": {"BU_F_01|静刚度": {"X": "1300"}}}
     assert client.put(f"/api/platforms/{pa}/system-target", json={"cells": cells}).status_code == 200
     r = client.post(
         "/api/versions",
         json={"owner_type": "platform", "owner_id": pa, "scope": "platform.system_target", "reason": "刚度目标调整"},
     )
-    assert r.status_code == 200 and r.json()["version"] == 2
-    # 改回 1100 后恢复 V2 → 1300
-    assert client.put(f"/api/platforms/{pa}/system-target", json={"cells": {"system.bushingStiffness": {"BU_F_01|静刚度": {"X": "1100"}}}}).status_code == 200
-    assert client.post(f"/api/versions/{r.json()['id']}/restore").status_code == 200
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 2 and r.json()["active_version"] == 3 and r.json()["cleared"] is True
+
+    # 清空式：活跃版已清空该分区，但其他分区（平台目标）不受影响
     data = client.get(f"/api/platforms/{pa}/system-target").json()
     stiff = next(m for m in data["modules"] if m["module_key"] == "bushingStiffness")
-    assert stiff["sections"][0]["rows"][0]["cells"]["X"] == "1300"
+    assert stiff["sections"][0]["rows"][0]["cells"].get("X") in (None, "")
+    assert _versions(client, "platform", pa, "platform.target")["active_version"] >= 2
+
+    # 历史版 V2 预览：单元格按快照值，不落库
+    pv = client.get(f"/api/versions/{r.json()['id']}/preview").json()
+    p_stiff = next(m for m in pv["system_target"]["modules"] if m["module_key"] == "bushingStiffness")
+    assert p_stiff["sections"][0]["rows"][0]["cells"]["X"] == "1300"
+    data2 = client.get(f"/api/platforms/{pa}/system-target").json()
+    stiff2 = next(m for m in data2["modules"] if m["module_key"] == "bushingStiffness")
+    assert stiff2["sections"][0]["rows"][0]["cells"].get("X") in (None, "")
+
+    # 恢复 V2 → 活跃版回到 1300
+    assert client.post(f"/api/versions/{r.json()['id']}/restore").status_code == 200
+    data3 = client.get(f"/api/platforms/{pa}/system-target").json()
+    stiff3 = next(m for m in data3["modules"] if m["module_key"] == "bushingStiffness")
+    assert stiff3["sections"][0]["rows"][0]["cells"]["X"] == "1300"

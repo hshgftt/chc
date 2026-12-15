@@ -91,7 +91,17 @@ async function loadTarget() {
   }
 }
 
+const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
+function onVersion(st: any) {
+  versionState.value = st
+  if (st.readonly) loadTarget()
+}
+
 async function save() {
+  if (versionState.value.readonly) {
+    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    return
+  }
   if (!data.value) return
   const d = data.value
   const customMetrics: any[] = []
@@ -175,6 +185,8 @@ onMounted(loadTarget)
       owner-type="platform"
       :owner-id="platformId"
       scope="platform.target"
+      @loaded="onVersion"
+      @upgraded="loadTarget"
       @restored="loadTarget"
     />
   </header>

@@ -111,7 +111,17 @@ async function selectSubProject(id: number) {
   await loadTarget()
 }
 
+const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
+function onVersion(st: any) {
+  versionState.value = st
+  if (st.readonly) loadTarget()
+}
+
 async function save() {
+  if (versionState.value.readonly) {
+    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    return
+  }
   if (!data.value || !subProjectId.value) return
   const d = data.value
   // 自定义目标校验与收集
@@ -208,6 +218,8 @@ onMounted(async () => {
       owner-type="sub_project"
       :owner-id="subProjectId"
       scope="target.definition"
+      @loaded="onVersion"
+      @upgraded="loadTarget"
       @restored="loadTarget"
     />
   </header>

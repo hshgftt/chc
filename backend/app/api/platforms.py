@@ -46,7 +46,9 @@ def save_platform_basic(platform_id: int, payload: PlatformBasicIn, db: Session 
 def upgrade_platform_basic(platform_id: int, payload: PlatformBasicUpgradeIn, db: Session = Depends(get_db)):
     """升版保存：写入本次变更并冻结为新版本（升版原因必填）。"""
     basic = PlatformBasicIn(team=payload.team, nodes=payload.nodes, inputs=payload.inputs)
-    return platform_target_service.upgrade_platform_basic(db, platform_id, basic, payload.reason)
+    return platform_target_service.upgrade_platform_basic(
+        db, platform_id, basic, payload.reason, inherit_prev=payload.inherit_prev
+    )
 
 
 @router.get("/{platform_id}/target")

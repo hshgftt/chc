@@ -39,7 +39,17 @@ export const getMeta = () => http.get<any, any>('/meta')
 // ---------------- 版本管控（升版 / 历史版本 / 恢复） ----------------
 export const listVersions = (ownerType: string, ownerId: number, scope: string) =>
   http.get<any, any>('/versions', { params: { owner_type: ownerType, owner_id: ownerId, scope } })
-export const createVersion = (payload: { owner_type: string; owner_id: number; scope: string; reason?: string | null }) =>
-  http.post<any, any>('/versions', payload)
+export const createVersion = (payload: {
+  owner_type: string
+  owner_id: number
+  scope: string
+  reason?: string | null
+  inherit_prev?: boolean
+}) => http.post<any, any>('/versions', payload)
 export const getVersion = (versionId: number) => http.get<any, any>(`/versions/${versionId}`)
+export const previewVersion = (versionId: number) => http.get<any, any>(`/versions/${versionId}/preview`)
+export const previewLatestVersion = (ownerType: string, ownerId: number, scope: string) =>
+  http.get<any, any>('/versions/latest-preview', { params: { owner_type: ownerType, owner_id: ownerId, scope } })
 export const restoreVersion = (versionId: number) => http.post<any, any>(`/versions/${versionId}/restore`)
+export const updateActiveReason = (payload: { owner_type: string; owner_id: number; scope: string; reason: string }) =>
+  http.put<any, any>('/versions/reason', payload)

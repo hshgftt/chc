@@ -212,8 +212,19 @@ function collectTireNotices(): string[] {
   return out
 }
 
+// 版本条状态：cleared = 升版后活跃版已清空需重新填写；readonly = 历史版只读查看
+const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
+function onVersion(st: any) {
+  versionState.value = st
+  if (st.readonly) loadPlanning() // 点了「回到活跃版」
+}
+
 async function save() {
   if (!planning.value || !projectId.value) return
+  if (versionState.value.readonly) {
+    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    return
+  }
   const err = validate()
   if (err) {
     ElMessage.error(err)
@@ -282,6 +293,8 @@ onMounted(() => {
       owner-type="project"
       :owner-id="projectId"
       scope="planning"
+      @loaded="onVersion"
+      @upgraded="loadPlanning"
       @restored="loadPlanning"
     />
   </header>

@@ -56,6 +56,8 @@ class PlatformBasicUpgradeIn(PlatformBasicIn):
     """平台基本信息升版：在保存内容基础上必须填写升版原因。"""
 
     reason: str = ""
+    # True = 复制式升版（归档后活跃版继承上一版内容，不再写入本次提交内容）
+    inherit_prev: bool = False
 
 
 class SystemTargetSaveIn(BaseModel):

@@ -25,9 +25,11 @@ from ..domains import (
     OWNER_PROJECT,
     OWNER_SUB_PROJECT,
     OWNER_VEHICLE,
+    SCOPE_PLANNING,
     SCOPE_PLATFORM_BASIC,
     SCOPE_PLATFORM_SYSTEM_TARGET,
     SCOPE_PLATFORM_TARGET,
+    SCOPE_TARGET_DEFINITION,
     TARGET_DATASET_CODES,
     VEHICLE_DATASET_PREFIX,
     target_dataset,
@@ -650,43 +652,42 @@ def seed_platform_system_targets(db: Session) -> int:
 
 
 def seed_platform_versions(db: Session) -> int:
-    """为演示平台写入初始版本 V1（幂等：该 scope 已有版本则跳过）。"""
+    """为演示平台写入初始历史版（归档 V1）：
+    - 平台基本信息（平台输入与晋阶节点）：强制归档 V1（只能在升版时修改）；
+    - 平台目标 / 系统&零部件目标：归档 V1 后活跃版继承同一份内容（复制式），页面直接可看可改；
+    - 开发策划 / 目标定义：同样归档 V1 并复制内容（演示库直接带一份历史版可对比）。
+    幂等：该 scope 已有历史版则跳过。
+    """
     pa = db.scalar(select(Platform).order_by(Platform.external_id).limit(1))
     if pa is None:
         return 0
-    checks = {
-        SCOPE_PLATFORM_BASIC: db.scalar(
-            select(DatasetRecord.id).where(
-                DatasetRecord.owner_type == OWNER_PLATFORM,
-                DatasetRecord.owner_id == pa.id,
-                DatasetRecord.dataset == DS_PLATFORM_BASIC,
-            ).limit(1)
-        ),
-        SCOPE_PLATFORM_TARGET: db.scalar(
-            select(MatrixCell.id).where(
-                MatrixCell.owner_type == OWNER_PLATFORM,
-                MatrixCell.owner_id == pa.id,
-                MatrixCell.dataset.in_(TARGET_DATASET_CODES),
-            ).limit(1)
-        ),
-        SCOPE_PLATFORM_SYSTEM_TARGET: db.scalar(
-            select(MatrixCell.id).where(
-                MatrixCell.owner_type == OWNER_PLATFORM,
-                MatrixCell.owner_id == pa.id,
-                MatrixCell.dataset.like("system.%"),
-            ).limit(1)
-        ),
-    }
     count = 0
-    for scope, has_data in checks.items():
-        if not has_data:
-            continue
-        if version_service.latest_version(db, OWNER_PLATFORM, pa.id, scope) >= 1:
-            continue
-        version_service.freeze(
-            db, OWNER_PLATFORM, pa.id, scope, reason="初始版本", created_by="seed"
+    if version_service.latest_version(db, OWNER_PLATFORM, pa.id, SCOPE_PLATFORM_BASIC) == 0:
+        version_service.archive_active(
+            db, OWNER_PLATFORM, pa.id, SCOPE_PLATFORM_BASIC, reason=None, inherit_prev=True, created_by="seed"
         )
         count += 1
+    for scope in (SCOPE_PLATFORM_TARGET, SCOPE_PLATFORM_SYSTEM_TARGET):
+        if version_service.latest_version(db, OWNER_PLATFORM, pa.id, scope) == 0:
+            version_service.archive_active(
+                db, OWNER_PLATFORM, pa.id, scope, reason=None, inherit_prev=True, created_by="seed"
+            )
+            count += 1
+    # 演示项目：开发策划 + 子项目目标定义
+    project = db.get(Project, 1)
+    if project is not None:
+        if version_service.latest_version(db, OWNER_PROJECT, project.id, SCOPE_PLANNING) == 0:
+            version_service.archive_active(
+                db, OWNER_PROJECT, project.id, SCOPE_PLANNING, reason=None, inherit_prev=True, created_by="seed"
+            )
+            count += 1
+        for sp in project.sub_projects:
+            if version_service.latest_version(db, OWNER_SUB_PROJECT, sp.id, SCOPE_TARGET_DEFINITION) == 0:
+                version_service.archive_active(
+                    db, OWNER_SUB_PROJECT, sp.id, SCOPE_TARGET_DEFINITION,
+                    reason=None, inherit_prev=True, created_by="seed",
+                )
+                count += 1
     return count
 
 

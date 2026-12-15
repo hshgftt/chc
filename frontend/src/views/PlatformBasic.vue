@@ -13,6 +13,13 @@ const data = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 const versionLatest = ref(0)
+const versionCleared = ref(false)
+
+function onVersion(st: any) {
+  versionLatest.value = st.active_version || 1
+  versionCleared.value = !!st.cleared
+  if (st.readonly) load() // 点了「回到活跃版」：恢复活跃版数据
+}
 
 const TEAM_LABELS: Record<string, string> = {
   platform_director: '平台总监',
@@ -60,13 +67,13 @@ function buildPayload() {
   }
 }
 
-// 首次保存：写工作区并自动发布 V1
+// 活跃版为 V1（从未升版）时可直接保存：平台输入与晋阶节点「只能升版不能直接改」自 V1 归档后生效
 async function save() {
   if (!data.value) return
   saving.value = true
   try {
     data.value = await api.savePlatformBasic(platformId.value, buildPayload())
-    ElMessage.success('保存成功，已发布 V1')
+    ElMessage.success('已保存到活跃版 V1')
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -74,10 +81,11 @@ async function save() {
   }
 }
 
-// 升版保存（由版本条触发）：写本次变更 + 冻结为新版本，原因必填
-async function upgradeSave(reason: string) {
-  if (!data.value) return
-  data.value = await api.upgradePlatformBasic(platformId.value, { ...buildPayload(), reason })
+// 升版保存（由版本条触发）：旧活跃版归档为历史版，本次提交内容成为新活跃版，原因必填
+async function upgradeSave(reason: string, inheritPrev: boolean): Promise<'saved' | 'archived'> {
+  if (!data.value) return 'archived'
+  data.value = await api.upgradePlatformBasic(platformId.value, { ...buildPayload(), reason, inherit_prev: inheritPrev })
+  return inheritPrev ? 'archived' : 'saved'
 }
 
 onMounted(load)
@@ -97,7 +105,7 @@ onMounted(load)
       :owner-id="platformId"
       scope="platform.basic"
       :upgrade-handler="upgradeSave"
-      @loaded="(v) => (versionLatest = v)"
+      @loaded="onVersion"
       @upgraded="load"
       @restored="load"
     />
@@ -284,9 +292,10 @@ onMounted(load)
 
   <div v-if="data" class="footer-bar">
     <span class="form-hint">
-      <template v-if="versionLatest">平台输入与晋阶节点已发布（当前 V{{ versionLatest }}），只能升版不能直接改：修改后点击右上角「升版」并填写升版原因。</template>
-      <template v-else>首次保存会同时发布 V1；发布后只能升版修改。</template>
+      <template v-if="versionCleared">上一版已归档为历史版，活跃版 V{{ versionLatest }} 已清空，请重新填写后点击「升版」。</template>
+      <template v-else-if="versionLatest >= 2">平台输入与晋阶节点只能升版不能直接改：修改后点击右上角「升版」并填写升版原因（当前活跃版 V{{ versionLatest }}）。</template>
+      <template v-else>当前为活跃版 V1，可直接保存；首次升版归档 V1 之后只能通过「升版」修改。</template>
     </span>
-    <el-button v-if="!versionLatest" type="primary" :loading="saving" @click="save">保存并发布 V1</el-button>
+    <el-button v-if="versionLatest < 2" type="primary" :loading="saving" @click="save">保存活跃版 V1</el-button>
   </div>
 </template>

@@ -173,6 +173,7 @@ def get_target_matrix(
     platform_id: int | None = None,
     context: dict | None = None,
     owner_meta: dict | None = None,
+    commit: bool = True,
 ) -> dict:
     """读取任意 owner 的目标矩阵。
 
@@ -310,7 +311,10 @@ def get_target_matrix(
         )
 
     if created:
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
 
     return {
         "context": context or {},
@@ -405,6 +409,7 @@ def _sync_custom_metrics(
     for key, row in existing.items():
         if key not in wanted:
             db.delete(row)
+    db.flush()
 
 
 def save_target_matrix(
@@ -417,6 +422,7 @@ def save_target_matrix(
     skip_vehicle_basic_self: bool = False,
     sub_project_id: int | None = None,
     platform_id: int | None = None,
+    commit: bool = True,
 ) -> None:
     # 1) 附加信息
     set_record(
@@ -529,11 +535,14 @@ def save_target_matrix(
         raise ValueError("未知指标：" + ", ".join(unknown[:10]))
 
     replace_cells(db, owner_type, owner_id, TARGET_DATASET_CODES, cells_out)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 # ---------------------------------------------------------------- 子项目目标定义
-def get_target_definition(db: Session, sub_project_id: int) -> dict:
+def get_target_definition(db: Session, sub_project_id: int, *, commit: bool = True) -> dict:
     sp = db.get(SubProject, sub_project_id)
     if sp is None:
         raise LookupError("子项目不存在")
@@ -564,6 +573,7 @@ def get_target_definition(db: Session, sub_project_id: int) -> dict:
                 "rear_suspension": sp.rear_suspension,
             },
         },
+        commit=commit,
     )
     data["context"]["market_position"] = data["definition"].get("market_position")
     return data
@@ -582,6 +592,7 @@ def save_target_definition(db: Session, sub_project_id: int, payload: TargetSave
         skip_vehicle_basic_self=True,
         sub_project_id=sub_project_id,
     )
+    # 活跃版被重新填写 → 清除「升版后已清空」标记（子项目级无 version.meta，这里是空操作占位）
     return get_target_definition(db, sub_project_id)
 
 

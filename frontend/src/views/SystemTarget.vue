@@ -43,7 +43,17 @@ function collectCells() {
   return cells
 }
 
+const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
+function onVersion(st: any) {
+  versionState.value = st
+  if (st.readonly) load()
+}
+
 async function save() {
+  if (versionState.value.readonly) {
+    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    return
+  }
   if (!data.value) return
   saving.value = true
   try {
@@ -74,6 +84,8 @@ onMounted(load)
       owner-type="platform"
       :owner-id="platformId"
       scope="platform.system_target"
+      @loaded="onVersion"
+      @upgraded="load"
       @restored="load"
     />
   </header>

@@ -10,7 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domains import DS_PLATFORM_BASIC, OWNER_PLATFORM, SCOPE_PLATFORM_BASIC
+from ..domains import DS_PLATFORM_BASIC, OWNER_PLATFORM, SCOPE_PLATFORM_BASIC, SCOPE_PLATFORM_TARGET
 from ..models import Platform, PlatformStructureRow, Vehicle
 from ..schemas.platform import PlatformBasicIn
 from ..schemas.target import TargetSaveIn
@@ -106,7 +106,7 @@ def get_platform_basic(db: Session, platform_id: int) -> dict:
 
 
 def write_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn) -> None:
-    """只写工作区（不校验版本锁、不提交），供首次发布 / 升版 / 版本恢复共用。"""
+    """只写活跃版（不校验版本锁、不提交），供首次保存 / 升版 / 历史版恢复共用。"""
     platform = db.get(Platform, platform_id)
     if platform is None:
         raise LookupError("平台不存在")
@@ -118,27 +118,43 @@ def write_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn
 
 
 def save_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn) -> dict:
-    """首次保存：写工作区并自动发布为 V1。已发布后不允许直接改，必须走 upgrade_platform_basic。"""
+    """保存平台基本信息。
+
+    平台输入与晋阶节点「只能升版不能直接改」：已归档过历史版（V1 已升版）后直接保存被拒，
+    必须走 upgrade_platform_basic（填写升版原因）；首次保存（活跃版仍是首发 V1）直接写入活跃版。
+    """
     if version_service.latest_version(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC) >= 1:
-        raise ValueError("平台输入与晋阶节点已发布，只能通过「升版」修改（需填写升版原因）")
+        raise ValueError("平台输入与晋阶节点已升版归档，只能通过「升版」修改并填写升版原因")
     write_platform_basic(db, platform_id, payload)
     db.commit()
-    version_service.freeze(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC, reason=None)
     return get_platform_basic(db, platform_id)
 
 
-def upgrade_platform_basic(db: Session, platform_id: int, payload: PlatformBasicIn, reason: str) -> dict:
-    """升版：把本次变更写入工作区并冻结为新版本（升版原因必填）。"""
+def upgrade_platform_basic(
+    db: Session, platform_id: int, payload: PlatformBasicIn | None, reason: str, inherit_prev: bool = False
+) -> dict:
+    """升版平台基本信息（只能升版不能直接改）：
+
+    - 把当前活跃版归档为历史版 V(n)（填升版原因），随后活跃版清空（清空式）或继承上一版内容（inherit_prev=True）；
+    - payload 不为空时，本次提交的内容直接写入新活跃版（升版保存：适用于「升版的同时修改内容」）；
+    - payload 为空时只归档（与通用 POST /api/versions 清空 / 继承语义一致）。
+    """
     text = (reason or "").strip()
     if not text:
         raise ValueError("升版必须填写升版原因")
-    write_platform_basic(db, platform_id, payload)
+    version_service.archive_active(
+        db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC, reason=text,
+        inherit_prev=inherit_prev, commit=False, require_reason=True,
+    )
+    if payload is not None:
+        write_platform_basic(db, platform_id, payload)
+        if not inherit_prev:
+            version_service.set_active_reason(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC, text)
     db.commit()
-    version_service.freeze(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_BASIC, reason=text)
     return get_platform_basic(db, platform_id)
 
 
-def get_platform_target(db: Session, platform_id: int) -> dict:
+def get_platform_target(db: Session, platform_id: int, *, commit: bool = True) -> dict:
     platform = db.get(Platform, platform_id)
     if platform is None:
         raise LookupError("平台不存在")
@@ -168,6 +184,7 @@ def get_platform_target(db: Session, platform_id: int) -> dict:
                 "powertrain_schemes": platform.powertrain_schemes or [],
             },
         },
+        commit=commit,
     )
     return data
 
@@ -185,4 +202,8 @@ def save_platform_target(db: Session, platform_id: int, payload: TargetSaveIn) -
         skip_vehicle_basic_self=False,
         platform_id=platform_id,
     )
+    # 活跃版被重新填写（有目标内容）→ 清除「升版后已清空」标记
+    if version_service.has_target_data(payload):
+        version_service.clear_flag(db, OWNER_PLATFORM, platform_id, SCOPE_PLATFORM_TARGET)
+        db.commit()
     return get_platform_target(db, platform_id)

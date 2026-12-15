@@ -186,7 +186,7 @@ def _apply_project_fields(project: Project, data: dict) -> None:
         project.improvement = _normalize_improvement(data["improvement"])
 
 
-def save_planning(db: Session, project_id: int, payload: PlanningSaveIn) -> dict:
+def save_planning(db: Session, project_id: int, payload: PlanningSaveIn, *, commit: bool = True) -> dict:
     project = db.get(Project, project_id)
     if project is None:
         raise LookupError("项目不存在")
@@ -291,7 +291,10 @@ def save_planning(db: Session, project_id: int, payload: PlanningSaveIn) -> dict
         [(None, sf.model_dump()) for sf in payload.support_files],
     )
 
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return get_planning(db, project_id)
 
 
