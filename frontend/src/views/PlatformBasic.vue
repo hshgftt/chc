@@ -5,21 +5,16 @@ import { ElMessage } from 'element-plus'
 import * as api from '@/api'
 import PanelSection from '@/components/common/PanelSection.vue'
 import VersionBar from '@/components/common/VersionBar.vue'
+import { useRevisionScope } from '@/composables/useRevisionScope'
 
 const route = useRoute()
-const platformId = computed(() => Number(route.params.platformId))
+const platformId = computed(() => String(route.params.platformId || ''))
 
 const data = ref<any | null>(null)
 const loading = ref(false)
-const saving = ref(false)
-const versionLatest = ref(0)
-const versionCleared = ref(false)
-
-function onVersion(st: any) {
-  versionLatest.value = st.active_version || 1
-  versionCleared.value = !!st.cleared
-  if (st.readonly) load() // 点了「回到活跃版」：恢复活跃版数据
-}
+const savingDraft = ref(false)
+const versionBar = ref<any>(null)
+const { state: versionState } = useRevisionScope('platform', platformId, () => load())
 
 const TEAM_LABELS: Record<string, string> = {
   platform_director: '平台总监',
@@ -29,7 +24,7 @@ const TEAM_LABELS: Record<string, string> = {
   chassis_platform_manager: '底盘平台经理',
 }
 
-const vehicleName = (id: number) => data.value?.vehicles?.find((v: any) => v.id === id)?.full_name || `车辆 ${id}`
+const vehicleName = (id: string) => data.value?.vehicles?.find((v: any) => v.id === id)?.full_name || `车辆 ${id}`
 
 function addNode() {
   data.value.basic.nodes.push({ name: '', plan_date: null, actual_date: null })
@@ -47,7 +42,8 @@ function removeInputFile(idx: number) {
 async function load() {
   loading.value = true
   try {
-    data.value = await api.getPlatformBasic(platformId.value)
+    const revisionId = versionState.value.readonly ? versionState.value.revision_id : undefined
+    data.value = await api.getPlatformBasic(platformId.value, revisionId)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -67,25 +63,32 @@ function buildPayload() {
   }
 }
 
-// 活跃版为 V1（从未升版）时可直接保存：平台输入与晋阶节点「只能升版不能直接改」自 V1 归档后生效
-async function save() {
+// 仅保存草稿（不提交审批）
+async function saveDraft() {
   if (!data.value) return
-  saving.value = true
+  if (!versionState.value.is_editable) {
+    ElMessage.warning(versionState.value.readonly ? '历史版为只读快照，不支持保存' : '当前版本待审批中，不可编辑')
+    return
+  }
+  savingDraft.value = true
   try {
-    data.value = await api.savePlatformBasic(platformId.value, buildPayload())
-    ElMessage.success('已保存到活跃版 V1')
+    data.value = await api.savePlatformBasicDraft(platformId.value, buildPayload())
+    ElMessage.success('草稿已保存')
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
-    saving.value = false
+    savingDraft.value = false
   }
 }
 
-// 升版保存（由版本条触发）：旧活跃版归档为历史版，本次提交内容成为新活跃版，原因必填
-async function upgradeSave(reason: string, inheritPrev: boolean): Promise<'saved' | 'archived'> {
-  if (!data.value) return 'archived'
-  data.value = await api.upgradePlatformBasic(platformId.value, { ...buildPayload(), reason, inherit_prev: inheritPrev })
-  return inheritPrev ? 'archived' : 'saved'
+// 保存并提交审批（由版本条弹窗触发）：旧版保持发布，本次提交内容进入待审批
+async function submitBasic(reason: string, comment: string) {
+  if (!data.value) return
+  data.value = await api.savePlatformBasic(platformId.value, {
+    ...buildPayload(),
+    reason: reason || null,
+    submit_comment: comment || null,
+  })
 }
 
 onMounted(load)
@@ -101,13 +104,10 @@ onMounted(load)
     <span v-if="data?.platform" class="tag tag-blue">{{ data.platform.name }}</span>
     <span v-if="data?.platform?.platform_type" class="tag">{{ data.platform.platform_type }}</span>
     <VersionBar
+      ref="versionBar"
       owner-type="platform"
       :owner-id="platformId"
-      scope="platform.basic"
-      :upgrade-handler="upgradeSave"
-      @loaded="onVersion"
-      @upgraded="load"
-      @restored="load"
+      :submit-handler="submitBasic"
     />
   </header>
 
@@ -292,10 +292,13 @@ onMounted(load)
 
   <div v-if="data" class="footer-bar">
     <span class="form-hint">
-      <template v-if="versionCleared">上一版已归档为历史版，活跃版 V{{ versionLatest }} 已清空，请重新填写后点击「升版」。</template>
-      <template v-else-if="versionLatest >= 2">平台输入与晋阶节点只能升版不能直接改：修改后点击右上角「升版」并填写升版原因（当前活跃版 V{{ versionLatest }}）。</template>
-      <template v-else>当前为活跃版 V1，可直接保存；首次升版归档 V1 之后只能通过「升版」修改。</template>
+      <template v-if="versionState.readonly">正在只读查看历史版 V{{ versionState.readonly_rev_no }}，不可保存；可点击版本条「回到当前版本」。</template>
+      <template v-else-if="versionState.status === 'pending_review'">V{{ versionState.rev_no }} 已提交审批，待审批期间不可编辑；可撤销提交后再修改。</template>
+      <template v-else-if="versionState.status === 'draft'">当前草稿 V{{ versionState.rev_no }}：可保存草稿或直接提交审批（提交后由审批人通过才发布）。</template>
     </span>
-    <el-button v-if="versionLatest < 2" type="primary" :loading="saving" @click="save">保存活跃版 V1</el-button>
+    <template v-if="versionState.is_editable">
+      <el-button :loading="savingDraft" @click="saveDraft">保存草稿</el-button>
+      <el-button type="primary" @click="versionBar?.openSubmit()">提交审批</el-button>
+    </template>
   </div>
 </template>

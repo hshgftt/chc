@@ -79,7 +79,7 @@ class ProjectIn(BaseModel):
     rd_manager: str | None = None
     project_supervisor: str | None = None
     performance_supervisor: str | None = None
-    platform_id: int | None = None
+    platform_id: str | None = None
     project_type: str | None = None
     project_type_note: str | None = None
     change_points: str | None = None
@@ -105,8 +105,8 @@ class ProjectIn(BaseModel):
 class TuningResultIn(BaseModel):
     mode: Literal["new", "borrow", "same_as", "other"] | None = None
     borrow_project_code: str | None = None
-    borrow_sub_project_id: int | None = None
-    same_as_sub_project_id: int | None = None
+    borrow_sub_project_id: str | None = None
+    same_as_sub_project_id: str | None = None
     other_note: str | None = None
     attachments: list[dict] = Field(default_factory=list)
 
@@ -139,13 +139,13 @@ class TuningPlanIn(BaseModel):
 
 class StageCell(BaseModel):
     state: Literal["yes", "no", "same_as"] | None = None
-    ref: int | None = None
+    ref: str | None = None
 
 
 class NodeCell(BaseModel):
     state: Literal["date", "same_as", "na"] | None = None
     date: str | None = None
-    ref: int | None = None
+    ref: str | None = None
 
 
 class WorkStageIn(BaseModel):
@@ -164,9 +164,9 @@ class ProcessControlIn(BaseModel):
 
 
 class SubProjectIn(BaseModel):
-    id: int | None = None
+    id: str | None = None
     name: str
-    platform_id: int | None = None
+    platform_id: str | None = None
     front_suspension: str | None = None
     rear_suspension: str | None = None
     vehicle_param: VehicleParamIn = Field(default_factory=VehicleParamIn)

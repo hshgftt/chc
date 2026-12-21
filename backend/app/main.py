@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -10,8 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import config
-from .api import meta, platforms, projects, targets, vehicles, versions
+from .api import approvals, members, meta, notify, platforms, projects, revisions, targets, vehicles
 from .database import engine
+from .errors import AppError
 from .models import Base
 
 FRONTEND_DIST = config.BACKEND_DIR.parent / "frontend" / "dist"
@@ -28,7 +28,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="VD 项目管理系统", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="VD 项目管理系统", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -39,14 +39,19 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(AppError)
+async def _handle_app_error(_request: Request, exc: AppError):
+    return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
+
+
 @app.exception_handler(LookupError)
 async def _handle_not_found(_request: Request, exc: LookupError):
-    return JSONResponse(status_code=404, content={"detail": str(exc) or "资源不存在"})
+    return JSONResponse(status_code=404, content={"detail": str(exc) or "资源不存在", "code": "NOT_FOUND"})
 
 
 @app.exception_handler(ValueError)
 async def _handle_value_error(_request: Request, exc: ValueError):
-    return JSONResponse(status_code=400, content={"detail": str(exc)})
+    return JSONResponse(status_code=400, content={"detail": str(exc), "code": "VALIDATION_ERROR"})
 
 
 @app.exception_handler(RequestValidationError)
@@ -58,7 +63,7 @@ async def _handle_validation(_request: Request, exc: RequestValidationError):
             msg = msg[len("Value error, "):]
         loc = ".".join(str(x) for x in err.get("loc", ()) if x != "body")
         msgs.append(f"{loc}: {msg}" if loc else msg)
-    return JSONResponse(status_code=422, content={"detail": "; ".join(msgs)})
+    return JSONResponse(status_code=422, content={"detail": "; ".join(msgs), "code": "VALIDATION_ERROR"})
 
 
 @app.get("/api/health")
@@ -70,7 +75,10 @@ app.include_router(platforms.router, prefix="/api")
 app.include_router(projects.router, prefix="/api")
 app.include_router(targets.router, prefix="/api")
 app.include_router(vehicles.router, prefix="/api")
-app.include_router(versions.router, prefix="/api")
+app.include_router(revisions.router, prefix="/api")
+app.include_router(approvals.router, prefix="/api")
+app.include_router(members.router, prefix="/api")
+app.include_router(notify.router, prefix="/api")
 app.include_router(meta.router, prefix="/api")
 
 # 生产模式：如果前端已构建，直接由后端托管（单端口访问）

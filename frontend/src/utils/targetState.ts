@@ -49,7 +49,7 @@ export function removeEntity(data: any, key: string) {
 }
 
 /** 选车后把车辆库指标带入该实体列（覆盖已有值） */
-export async function fillEntityFromVehicle(data: any, entity: any, vehicleId: number) {
+export async function fillEntityFromVehicle(data: any, entity: any, vehicleId: string) {
   const res = await api.getVehicleValues(vehicleId)
   const vehicle = data.vehicles.find((v: any) => v.id === vehicleId)
   if (vehicle) entity.name = vehicle.full_name

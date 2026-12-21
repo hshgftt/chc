@@ -11,7 +11,7 @@ EntityRole = Literal["self", "basic", "other_basic", "core_competitor", "market_
 class EntityIn(BaseModel):
     key: str  # 前端列标识：已有实体为 "e:<id>"，新增为临时 key
     role: EntityRole
-    vehicle_id: int | None = None
+    vehicle_id: str | None = None
     name: str = ""
     sort_order: int = 0
 

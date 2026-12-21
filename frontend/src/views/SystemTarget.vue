@@ -5,18 +5,21 @@ import { ElMessage } from 'element-plus'
 import * as api from '@/api'
 import PanelSection from '@/components/common/PanelSection.vue'
 import VersionBar from '@/components/common/VersionBar.vue'
+import { useRevisionScope } from '@/composables/useRevisionScope'
 
 const route = useRoute()
-const platformId = computed(() => Number(route.params.platformId))
+const platformId = computed(() => String(route.params.platformId || ''))
 
 const data = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+const { state: versionState } = useRevisionScope('platform', platformId, () => load())
 
 async function load() {
   loading.value = true
   try {
-    data.value = await api.getSystemTarget(platformId.value)
+    const revisionId = versionState.value.readonly ? versionState.value.revision_id : undefined
+    data.value = await api.getSystemTarget(platformId.value, revisionId)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -43,15 +46,13 @@ function collectCells() {
   return cells
 }
 
-const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
-function onVersion(st: any) {
-  versionState.value = st
-  if (st.readonly) load()
-}
-
 async function save() {
   if (versionState.value.readonly) {
-    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    ElMessage.warning('历史版为只读快照，不支持保存；如需调整请先回到当前版本')
+    return
+  }
+  if (!versionState.value.is_editable) {
+    ElMessage.warning('当前版本已提交审批，待审批期间不可编辑')
     return
   }
   if (!data.value) return
@@ -80,14 +81,7 @@ onMounted(load)
     <div class="header-spacer"></div>
     <span v-if="data?.platform" class="tag tag-blue">{{ data.platform.name }}</span>
     <span class="tag">结构驱动</span>
-    <VersionBar
-      owner-type="platform"
-      :owner-id="platformId"
-      scope="platform.system_target"
-      @loaded="onVersion"
-      @upgraded="load"
-      @restored="load"
-    />
+    <VersionBar owner-type="platform" :owner-id="platformId" />
   </header>
 
   <div class="page-body" v-loading="loading">
@@ -174,8 +168,10 @@ onMounted(load)
 
   <div v-if="data" class="footer-bar">
     <span class="form-hint">
-      保存范围：系统&amp;零部件性能目标（KC / 衬套目标 / 衬套刚度 / 衬套参数 / 液压衬套），按模块写入 owner=platform 的 matrix_cell。
+      <template v-if="versionState.readonly">正在只读查看历史版 V{{ versionState.readonly_rev_no }}，不可保存。</template>
+      <template v-else-if="!versionState.is_editable">当前版本 V{{ versionState.rev_no }} 待审批中，不可编辑。</template>
+      <template v-else>保存草稿 V{{ versionState.rev_no }}：系统&amp;零部件性能目标（KC / 衬套目标 / 衬套刚度 / 衬套参数 / 液压衬套），按模块写入 owner=platform 的值层。</template>
     </span>
-    <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    <el-button type="primary" :loading="saving" :disabled="!versionState.is_editable" @click="save">保存草稿</el-button>
   </div>
 </template>

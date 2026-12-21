@@ -59,7 +59,7 @@ function removeRow(row: { sp: any; plan: any }) {
 }
 
 function changeProject(row: { sp: any; plan: any }, ev: Event) {
-  const val = Number((ev.target as HTMLSelectElement).value)
+  const val = (ev.target as HTMLSelectElement).value
   if (!val || val === row.sp.id) return
   const target = props.subProjects.find((s) => s.id === val)
   if (!target) return

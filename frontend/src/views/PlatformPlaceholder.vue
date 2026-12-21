@@ -6,7 +6,7 @@ import { useAppStore } from '@/stores/app'
 
 const route = useRoute()
 const store = useAppStore()
-const platformId = computed(() => Number(route.params.platformId))
+const platformId = computed(() => String(route.params.platformId || ''))
 const pageKey = computed(() => String(route.params.page || ''))
 
 const page = computed(() => PLATFORM_PAGES.find((p) => p.key === pageKey.value))

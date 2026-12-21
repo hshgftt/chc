@@ -10,13 +10,15 @@ import VehicleBasicTable from '@/components/target/VehicleBasicTable.vue'
 import SubjectiveTable from '@/components/target/SubjectiveTable.vue'
 import ObjectiveTable from '@/components/target/ObjectiveTable.vue'
 import { getDataset } from '@/utils/targetState'
+import { useRevisionScope } from '@/composables/useRevisionScope'
 
 const route = useRoute()
-const platformId = computed(() => Number(route.params.platformId))
+const platformId = computed(() => String(route.params.platformId || ''))
 
 const data = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+const { state: versionState } = useRevisionScope('platform', platformId, () => loadTarget())
 
 const openPanels = reactive<Record<string, boolean>>({
   info: true,
@@ -83,7 +85,8 @@ async function loadTarget() {
   if (!platformId.value) return
   loading.value = true
   try {
-    data.value = await api.getPlatformTarget(platformId.value)
+    const revisionId = versionState.value.readonly ? versionState.value.revision_id : undefined
+    data.value = await api.getPlatformTarget(platformId.value, revisionId)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -91,15 +94,13 @@ async function loadTarget() {
   }
 }
 
-const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
-function onVersion(st: any) {
-  versionState.value = st
-  if (st.readonly) loadTarget()
-}
-
 async function save() {
   if (versionState.value.readonly) {
-    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    ElMessage.warning('历史版为只读快照，不支持保存；如需调整请先回到当前版本')
+    return
+  }
+  if (!versionState.value.is_editable) {
+    ElMessage.warning('当前版本已提交审批，待审批期间不可编辑')
     return
   }
   if (!data.value) return
@@ -181,14 +182,7 @@ onMounted(loadTarget)
     <div class="header-spacer"></div>
     <span v-if="data?.platform" class="tag tag-blue">{{ data.platform.name }}</span>
     <span v-if="data?.platform?.platform_type" class="tag">{{ data.platform.platform_type }}</span>
-    <VersionBar
-      owner-type="platform"
-      :owner-id="platformId"
-      scope="platform.target"
-      @loaded="onVersion"
-      @upgraded="loadTarget"
-      @restored="loadTarget"
-    />
+    <VersionBar owner-type="platform" :owner-id="platformId" />
   </header>
 
   <div class="page-body target-body" v-loading="loading">
@@ -314,8 +308,12 @@ onMounted(loadTarget)
   </div>
 
   <div v-if="data" class="footer-bar">
-    <span class="form-hint">保存范围：本平台目标（definition / 实体列 / 矩阵单元格 / 自定义目标），写入 owner=platform 的通用数据层。</span>
-    <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    <span class="form-hint">
+      <template v-if="versionState.readonly">正在只读查看历史版 V{{ versionState.readonly_rev_no }}，不可保存。</template>
+      <template v-else-if="!versionState.is_editable">当前版本 V{{ versionState.rev_no }} 待审批中，不可编辑。</template>
+      <template v-else>保存草稿 V{{ versionState.rev_no }}：本平台目标（definition / 实体列 / 矩阵单元格 / 自定义目标），写入 owner=platform 的值层。</template>
+    </span>
+    <el-button type="primary" :loading="saving" :disabled="!versionState.is_editable" @click="save">保存草稿</el-button>
   </div>
 
   <!-- 右侧锚点导航 -->

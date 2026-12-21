@@ -10,7 +10,7 @@ const props = defineProps<{
   entities: any[]
   formats: { code: string; label: string }[]
   /** 目标定义页传子项目 id 以启用 BDS 自动填充；平台目标页不传（平台场景不启用 BDS） */
-  subProjectId?: number
+  subProjectId?: string
 }>()
 
 const selfEnt = computed(() => props.entities.find((e) => e.role === 'self'))

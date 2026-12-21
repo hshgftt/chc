@@ -41,7 +41,7 @@ function onDateChange(sp: any, key: string, ev: Event) {
 function onRefChange(sp: any, key: string, ev: Event) {
   const pn = ensureNode(sp)
   const val = (ev.target as HTMLSelectElement).value
-  pn.nodes[key] = { state: 'same_as', date: null, ref: val ? Number(val) : null }
+  pn.nodes[key] = { state: 'same_as', date: null, ref: val || null }
 }
 
 const otherSubs = (sp: any) => props.subProjects.filter((s) => s.id !== sp.id && s.id)

@@ -6,7 +6,7 @@ const props = defineProps<{
   constants: any
   platforms: any[]
 }>()
-const emit = defineEmits<{ (e: 'platform-change', platformId: number | null): void }>()
+const emit = defineEmits<{ (e: 'platform-change', platformId: string | null): void }>()
 
 const improvementError = computed(() => {
   const imp = props.project.improvement || {}

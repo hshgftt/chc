@@ -41,7 +41,7 @@ function onCellChange(sp: any, key: string, ev: Event) {
   if (!raw) {
     ws.stages[key] = { state: null, ref: null }
   } else if (raw.startsWith('same:')) {
-    ws.stages[key] = { state: 'same_as', ref: Number(raw.slice(5)) || null }
+    ws.stages[key] = { state: 'same_as', ref: raw.slice(5) || null }
   } else {
     ws.stages[key] = { state: raw, ref: null }
   }
@@ -64,14 +64,14 @@ function openSameAs(sp: any) {
     title: `工作阶段策划 · 一键视同（${sp.name || '未命名'}）`,
     options: otherSubs(sp).map((s: any) => ({ id: s.id, name: s.name })),
     fields: props.constants.work_stages.map((s: any) => ({ key: s.key, label: s.label })),
-    apply: (refId: number, keys: string[]) => {
+    apply: (refId: string, keys: string[]) => {
       const ws = ensureWs(sp)
       for (const k of keys) ws.stages[k] = { state: 'same_as', ref: refId }
     },
   }
 }
 
-function onConfirm(payload: { refId: number; keys: string[] }) {
+function onConfirm(payload: { refId: string; keys: string[] }) {
   dialog.value.apply?.(payload.refId, payload.keys)
 }
 </script>

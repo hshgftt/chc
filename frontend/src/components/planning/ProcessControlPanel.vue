@@ -33,7 +33,7 @@ function onCellChange(sp: any, stageCode: string, key: string, ev: Event) {
   const raw = (ev.target as HTMLSelectElement).value
   const pc = ensurePc(sp, stageCode)
   if (!raw) pc.items[key] = { state: null, ref: null }
-  else if (raw.startsWith('same:')) pc.items[key] = { state: 'same_as', ref: Number(raw.slice(5)) || null }
+  else if (raw.startsWith('same:')) pc.items[key] = { state: 'same_as', ref: raw.slice(5) || null }
   else pc.items[key] = { state: raw, ref: null }
 }
 
@@ -52,14 +52,14 @@ function openSameAs(sp: any, stage: any) {
     title: `进程管控 · ${stage.label} · 一键视同（${sp.name || '未命名'}）`,
     options: otherSubs(sp).map((s: any) => ({ id: s.id, name: s.name })),
     fields: stage.items.map((i: any) => ({ key: i.key, label: i.label })),
-    apply: (refId: number, keys: string[]) => {
+    apply: (refId: string, keys: string[]) => {
       const pc = ensurePc(sp, stage.code)
       for (const k of keys) pc.items[k] = { state: 'same_as', ref: refId }
     },
   }
 }
 
-function onConfirm(payload: { refId: number; keys: string[] }) {
+function onConfirm(payload: { refId: string; keys: string[] }) {
   dialog.value.apply?.(payload.refId, payload.keys)
 }
 </script>

@@ -10,21 +10,23 @@ import VehicleBasicTable from '@/components/target/VehicleBasicTable.vue'
 import SubjectiveTable from '@/components/target/SubjectiveTable.vue'
 import ObjectiveTable from '@/components/target/ObjectiveTable.vue'
 import { getDataset } from '@/utils/targetState'
+import { useRevisionScope } from '@/composables/useRevisionScope'
 
 const store = useAppStore()
 const projects = computed(() => store.projects)
 const projectId = computed({
   get: () => store.currentProjectId,
-  set: (v: number | null) => store.setCurrentProject(v),
+  set: (v: string | null) => store.setCurrentProject(v),
 })
 const subProjects = ref<any[]>([])
 const subProjectId = computed({
   get: () => store.currentSubProjectId,
-  set: (v: number | null) => store.setCurrentSubProject(v),
+  set: (v: string | null) => store.setCurrentSubProject(v),
 })
 const data = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+const { state: versionState } = useRevisionScope('sub_project', subProjectId, () => loadTarget())
 
 const openPanels = reactive<Record<string, boolean>>({
   style: true,
@@ -89,7 +91,8 @@ async function loadTarget() {
   }
   loading.value = true
   try {
-    data.value = await api.getTargetDefinition(subProjectId.value)
+    const revisionId = versionState.value.readonly ? versionState.value.revision_id : undefined
+    data.value = await api.getTargetDefinition(subProjectId.value, revisionId)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -97,7 +100,7 @@ async function loadTarget() {
   }
 }
 
-async function selectProject(id: number) {
+async function selectProject(id: string) {
   store.setCurrentProject(id)
   const planning = await api.getPlanning(id)
   subProjects.value = planning.sub_projects
@@ -106,20 +109,18 @@ async function selectProject(id: number) {
   await loadTarget()
 }
 
-async function selectSubProject(id: number) {
+async function selectSubProject(id: string) {
   store.setCurrentSubProject(id)
   await loadTarget()
 }
 
-const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
-function onVersion(st: any) {
-  versionState.value = st
-  if (st.readonly) loadTarget()
-}
-
 async function save() {
   if (versionState.value.readonly) {
-    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    ElMessage.warning('历史版为只读快照，不支持保存；如需调整请先回到当前版本')
+    return
+  }
+  if (!versionState.value.is_editable) {
+    ElMessage.warning('当前版本已提交审批，待审批期间不可编辑')
     return
   }
   if (!data.value || !subProjectId.value) return
@@ -213,15 +214,7 @@ onMounted(async () => {
     <el-select v-model="subProjectId" placeholder="选择子项目" style="width: 170px" :disabled="!subProjects.length" @change="selectSubProject">
       <el-option v-for="s in subProjects" :key="s.id" :label="s.name" :value="s.id" />
     </el-select>
-    <VersionBar
-      v-if="subProjectId"
-      owner-type="sub_project"
-      :owner-id="subProjectId"
-      scope="target.definition"
-      @loaded="onVersion"
-      @upgraded="loadTarget"
-      @restored="loadTarget"
-    />
+    <VersionBar v-if="subProjectId" owner-type="sub_project" :owner-id="subProjectId" />
   </header>
 
   <div class="page-body target-body" v-loading="loading">
@@ -302,8 +295,12 @@ onMounted(async () => {
   </div>
 
   <div v-if="data" class="footer-bar">
-    <span class="form-hint">保存范围：本子项目目标定义（definition / 实体列 / 矩阵单元格 / 自定义目标），不修改开发策划数据。</span>
-    <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    <span class="form-hint">
+      <template v-if="versionState.readonly">正在只读查看历史版 V{{ versionState.readonly_rev_no }}，不可保存。</template>
+      <template v-else-if="!versionState.is_editable">当前版本 V{{ versionState.rev_no }} 待审批中，不可编辑。</template>
+      <template v-else>保存草稿 V{{ versionState.rev_no }}：本子项目目标定义（definition / 实体列 / 矩阵单元格 / 自定义目标），不修改开发策划数据。</template>
+    </span>
+    <el-button type="primary" :loading="saving" :disabled="!versionState.is_editable" @click="save">保存草稿</el-button>
   </div>
 
   <!-- 右侧锚点导航 -->

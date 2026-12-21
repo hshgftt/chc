@@ -13,21 +13,24 @@ import TuningPlanPanel from '@/components/planning/TuningPlanPanel.vue'
 import WorkStagePanel from '@/components/planning/WorkStagePanel.vue'
 import ProjectNodePanel from '@/components/planning/ProjectNodePanel.vue'
 import ProcessControlPanel from '@/components/planning/ProcessControlPanel.vue'
+import { useRevisionScope } from '@/composables/useRevisionScope'
 
 const store = useAppStore()
 const projects = computed(() => store.projects)
 const platforms = computed(() => store.platforms)
 const projectId = computed({
   get: () => store.currentProjectId,
-  set: (v: number | null) => store.setCurrentProject(v),
+  set: (v: string | null) => store.setCurrentProject(v),
 })
 const planning = ref<any | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+// 版本条状态（Pinia revision store）：readonly = 历史版只读查看；is_editable = 当前草稿可编辑
+const { state: versionState } = useRevisionScope('project', projectId, () => loadPlanning())
 
 const newDialog = ref({
   open: false,
-  form: { code: '', name: '', brand: null as string | null, platform_id: null as number | null },
+  form: { code: '', name: '', brand: null as string | null, platform_id: null as string | null },
 })
 
 function emptyVehicleParam() {
@@ -60,7 +63,8 @@ async function loadPlanning() {
   if (!projectId.value) return
   loading.value = true
   try {
-    planning.value = await api.getPlanning(projectId.value)
+    const revisionId = versionState.value.readonly ? versionState.value.revision_id : undefined
+    planning.value = await api.getPlanning(projectId.value, revisionId)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -68,7 +72,7 @@ async function loadPlanning() {
   }
 }
 
-async function selectProject(id: number) {
+async function selectProject(id: string) {
   store.setCurrentProject(id)
   await loadPlanning()
 }
@@ -108,7 +112,7 @@ async function removeProject() {
   }
 }
 
-function onProjectPlatformChange(platformId: number | null) {
+function onProjectPlatformChange(platformId: string | null) {
   if (!planning.value) return
   // 平台选择后联动同步到各子项目
   for (const sp of planning.value.sub_projects) {
@@ -135,7 +139,7 @@ function addSubProject() {
   })
 }
 
-function cleanRefsInCellMap(map: any, removedId: number) {
+function cleanRefsInCellMap(map: any, removedId: string) {
   if (!map) return
   for (const key of Object.keys(map)) {
     const cell = map[key]
@@ -212,17 +216,14 @@ function collectTireNotices(): string[] {
   return out
 }
 
-// 版本条状态：cleared = 升版后活跃版已清空需重新填写；readonly = 历史版只读查看
-const versionState = ref<any>({ cleared: false, readonly: false, active_version: 1 })
-function onVersion(st: any) {
-  versionState.value = st
-  if (st.readonly) loadPlanning() // 点了「回到活跃版」
-}
-
 async function save() {
   if (!planning.value || !projectId.value) return
   if (versionState.value.readonly) {
-    ElMessage.warning('历史版为已归档快照，不支持保存；如需调整请先回到活跃版')
+    ElMessage.warning('历史版为只读快照，不支持保存；如需调整请先回到当前版本')
+    return
+  }
+  if (!versionState.value.is_editable) {
+    ElMessage.warning('当前版本已提交审批，待审批期间不可编辑')
     return
   }
   const err = validate()
@@ -288,15 +289,7 @@ onMounted(() => {
     </el-select>
     <el-button @click="newDialog.open = true">新建项目</el-button>
     <el-button type="danger" plain :disabled="!projectId" @click="removeProject">删除项目</el-button>
-    <VersionBar
-      v-if="projectId"
-      owner-type="project"
-      :owner-id="projectId"
-      scope="planning"
-      @loaded="onVersion"
-      @upgraded="loadPlanning"
-      @restored="loadPlanning"
-    />
+    <VersionBar v-if="projectId" owner-type="project" :owner-id="projectId" />
   </header>
 
   <div class="page-body" v-loading="loading">
@@ -367,8 +360,12 @@ onMounted(() => {
   </div>
 
   <div v-if="planning" class="footer-bar">
-    <span class="form-hint">整页聚合保存：项目 + 子项目 + 全部子表在一次事务内提交；结构化数据按逻辑数据集落库。</span>
-    <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    <span class="form-hint">
+      <template v-if="versionState.readonly">正在只读查看历史版 V{{ versionState.readonly_rev_no }}，不可保存。</template>
+      <template v-else-if="!versionState.is_editable">当前版本 V{{ versionState.rev_no }} 待审批中，不可编辑。</template>
+      <template v-else>保存草稿 V{{ versionState.rev_no }}：整页聚合保存（项目 + 子项目 + 全部子表在一次事务内提交），保存后可在右上角提交审批。</template>
+    </span>
+    <el-button type="primary" :loading="saving" :disabled="!versionState.is_editable" @click="save">保存草稿</el-button>
   </div>
 
   <el-dialog v-model="newDialog.open" title="新建项目" width="460px" :close-on-click-modal="false">

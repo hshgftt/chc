@@ -1,95 +1,24 @@
-"""系统&零部件性能目标服务（owner=platform）。
+"""系统&零部件性能目标服务（v2，scope = platform）。
 
-结构驱动：行来自平台结构接口同步落库的结构行（platform_structure_row），
-列来自结构模块的 columns 定义（kc 为前/后悬架方案列；衬套子表为方向/目标列）。
-目标值落 matrix_cell：dataset = "system.<module_key>"，row_key = 语义行键，col_key = 列键。
+结构驱动：
+- 行来自结构层 structure_row（owner_key = platform.id，module_key = kc / bushing / bushingStiffness / bushingParam / bushingHydraulic）；
+- 列来自 structure_module.columns（kc 为前/后悬架方案列；衬套子表为方向/目标列）；
+- 目标值落 metric_value：row_id = structure_row.id，field_key = 'value'，dim_key = 列键（col_key）。
 
-本轮实现 KC 与衬套四个子表（bushing / bushingStiffness / bushingParam / bushingHydraulic）；
-其余模块沿用同一套机制，只需在 SYSTEM_MODULES 里登记配置。
+保存按数据集整组替换：只动请求体里出现的 dataset（dataset = "system.<module_key>"），未提交的模块保持原值。
 """
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from ..domains import OWNER_PLATFORM
-from ..models import Platform, PlatformModule, PlatformStructureRow
+from ..domains import DOMAIN_PLATFORM_SYSTEM_TARGET, SCOPE_PLATFORM, SYSTEM_MODULES
+from ..errors import ConflictError, ValidationError
+from ..models import MetricValue, Platform, StructureModule, StructureRow
 from ..schemas.platform import SystemTargetSaveIn
-from .store import get_cells, replace_cells
+from . import member_service, platform_service, revision_service, value_service
 
-SYSTEM_MODULES: list[dict] = [
-    {
-        "module_key": "kc",
-        "dataset": "system.kc",
-        "info_fields": [
-            ("condition", "工况"),
-            ("indexName", "指标名称"),
-            ("englishAbbr", "缩写"),
-            ("unit", "单位"),
-        ],
-        "section_key": lambda r: str(r.get("section") or "all"),
-        "row_key": lambda r: f"{r.get('section', '')}|{r.get('condition', '')}|{r.get('englishAbbr', '')}",
-        "section_labels": {"K": "K特性", "C": "C特性"},
-    },
-    {
-        "module_key": "bushing",
-        "dataset": "system.bushing",
-        "info_fields": [
-            ("code", "编号"),
-            ("name", "衬套名称"),
-            ("supplier", "供应商"),
-            ("hydraulic", "液压"),
-            ("bearing", "轴承"),
-            ("linearLength", "线性段长度 (mm)"),
-            ("comfort", "舒适/操控"),
-            ("designLimit", "设计限位"),
-        ],
-        "section_key": lambda r: f"{r.get('category', '')}|{r.get('suspensionScheme', '')}",
-        "row_key": lambda r: str(r.get("code") or ""),
-        "section_labels": {},
-    },
-    {
-        "module_key": "bushingStiffness",
-        "dataset": "system.bushingStiffness",
-        "info_fields": [
-            ("bushingCode", "衬套编号"),
-            ("bushingName", "衬套名称"),
-            ("directionNote", "方向说明"),
-        ],
-        "section_key": lambda r: str(r.get("label") or "all"),
-        "row_key": lambda r: f"{r.get('bushingCode', '')}|{r.get('label', '')}",
-        "section_labels": {"静刚度": "静刚度", "动刚度": "动刚度"},
-    },
-    {
-        "module_key": "bushingParam",
-        "dataset": "system.bushingParam",
-        "info_fields": [
-            ("bushingName", "衬套名称"),
-            ("paramType", "参数类型"),
-            ("indexName", "参数名称"),
-            ("unit", "单位"),
-        ],
-        "section_key": lambda r: str(r.get("bushingCode") or "all"),
-        "row_key": lambda r: f"{r.get('bushingCode', '')}|{r.get('paramType', '')}|{r.get('englishAbbr', '')}",
-        "section_labels": {},
-    },
-    {
-        "module_key": "bushingHydraulic",
-        "dataset": "system.bushingHydraulic",
-        "info_fields": [
-            ("bushingName", "衬套名称"),
-            ("amplitude", "振幅 (mm)"),
-            ("frequency", "频率1 (Hz)"),
-            ("frequency2", "频率2 (Hz)"),
-        ],
-        "section_key": lambda r: str(r.get("bushingCode") or "all"),
-        "row_key": lambda r: f"{r.get('bushingCode', '')}|{r.get('amplitude', '')}",
-        "section_labels": {},
-    },
-]
-
-MODULE_BY_KEY = {m["module_key"]: m for m in SYSTEM_MODULES}
-ALL_DATASETS = [m["dataset"] for m in SYSTEM_MODULES]
+MODULE_BY_DATASET = {f"system.{m['module_key']}": m for m in SYSTEM_MODULES}
 
 
 def _fmt(v) -> str:
@@ -140,56 +69,76 @@ def _parse_columns(columns) -> list[dict]:
     return [c for c in out if c.get("key")]
 
 
-def _module_rows(db: Session, platform_id: int, module_key: str):
+def _module_rows(db: Session, platform_id: str, module_key: str) -> tuple[list[StructureRow], StructureModule | None]:
     rows = list(
         db.scalars(
-            select(PlatformStructureRow)
+            select(StructureRow)
             .where(
-                PlatformStructureRow.platform_id == platform_id,
-                PlatformStructureRow.module_key == module_key,
+                StructureRow.owner_key == platform_id,
+                StructureRow.module_key == module_key,
+                StructureRow.is_active.is_(True),
             )
-            .order_by(PlatformStructureRow.row_index)
+            .order_by(StructureRow.sort_no, StructureRow.id)
         )
     )
     mod = db.scalar(
-        select(PlatformModule).where(
-            PlatformModule.platform_id == platform_id, PlatformModule.module_key == module_key
+        select(StructureModule).where(
+            StructureModule.owner_key == platform_id, StructureModule.module_key == module_key
         )
     )
     return rows, mod
 
 
-def get_system_target(db: Session, platform_id: int) -> dict:
+def _resolve_revision(db: Session, platform: Platform, revision_id: str | None, actor):
+    if revision_id:
+        rev = revision_service.get_revision(db, revision_id)
+        if rev.scope_type != SCOPE_PLATFORM or rev.scope_id != platform.id:
+            raise ValidationError("版本不属于该平台")
+        return rev
+    return revision_service.current_revision(
+        db, SCOPE_PLATFORM, platform.id, actor.id if actor else None, create=True, commit=True
+    )
+
+
+def get_system_target(
+    db: Session,
+    platform_id: str,
+    revision_id: str | None = None,
+    actor=None,
+) -> dict:
     platform = db.get(Platform, platform_id)
     if platform is None:
         raise LookupError("平台不存在")
+    rev = _resolve_revision(db, platform, revision_id, actor)
 
-    cells = get_cells(db, OWNER_PLATFORM, platform_id, ALL_DATASETS)
-    cell_map: dict[str, dict[str, dict[str, str]]] = {}
-    for c in cells:
-        cell_map.setdefault(c.dataset, {}).setdefault(c.row_key, {})[c.col_key] = c.raw_value
+    mvs = value_service.get_metric_values(db, rev.id)
+    mv_map: dict[str, dict[str, str]] = {}
+    for m in mvs:
+        if m.field_key != "value":
+            continue
+        mv_map.setdefault(m.row_id, {})[m.dim_key] = m.text_value or ""
 
     modules_out: list[dict] = []
     for spec in SYSTEM_MODULES:
         module_key = spec["module_key"]
-        dataset = spec["dataset"]
-        srows, mod = _module_rows(db, platform_id, module_key)
+        srows, mod = _module_rows(db, platform.id, module_key)
         target_columns = _parse_columns(mod.columns if mod else None)
         col_keys = {c["key"] for c in target_columns}
 
         sections: dict[str, dict] = {}
-        for idx, sr in enumerate(srows):
-            data = sr.row_data or {}
-            row_key = spec["row_key"](data) or f"row_{idx}"
-            sec_key = spec["section_key"](data)
+        for sr in srows:
+            data = sr.attrs or {}
+            row_key = sr.row_key
+            sec_key = sr.section_key or "all"
             if sec_key not in sections:
                 label = (spec.get("section_labels") or {}).get(sec_key) or sec_key.replace("|", " · ")
                 sections[sec_key] = {"key": sec_key, "label": label, "rows": []}
-            stored = cell_map.get(dataset, {}).get(row_key, {})
+            stored = mv_map.get(sr.id, {})
             sections[sec_key]["rows"].append(
                 {
                     "row_key": row_key,
-                    "row_index": sr.row_index,
+                    "row_id": sr.id,
+                    "row_index": sr.sort_no,
                     "data": {k: _fmt(data.get(k)) for k, _ in spec["info_fields"]},
                     "raw": data,
                     "cells": {ck: stored.get(ck, "") for ck in col_keys},
@@ -200,7 +149,7 @@ def get_system_target(db: Session, platform_id: int) -> dict:
             {
                 "module_key": module_key,
                 "module_name": mod.module_name if mod else module_key,
-                "dataset": dataset,
+                "dataset": f"system.{module_key}",
                 "info_fields": [{"key": k, "label": lb} for k, lb in spec["info_fields"]],
                 "target_columns": target_columns,
                 "sections": list(sections.values()),
@@ -211,48 +160,85 @@ def get_system_target(db: Session, platform_id: int) -> dict:
     return {
         "platform": {
             "id": platform.id,
-            "external_id": platform.external_id,
+            "external_id": platform.external_platform_id,
             "name": platform.name,
             "platform_type": platform.platform_type,
         },
         "modules": modules_out,
+        "revision_id": rev.id,
+        "rev_no": rev.rev_no,
+        "status": rev.status,
     }
 
 
-def save_system_target(db: Session, platform_id: int, payload: SystemTargetSaveIn) -> dict:
+def save_system_target(
+    db: Session,
+    platform_id: str,
+    payload: SystemTargetSaveIn,
+    actor=None,
+    revision_id: str | None = None,
+) -> dict:
     platform = db.get(Platform, platform_id)
     if platform is None:
         raise LookupError("平台不存在")
+    if revision_id:
+        rev = revision_service.get_revision(db, revision_id)
+        if rev.scope_type != SCOPE_PLATFORM or rev.scope_id != platform.id:
+            raise ValidationError("版本不属于该平台")
+        if rev.status != "draft":
+            raise ConflictError("当前版本已提交审批或已发布，不可编辑")
+    else:
+        rev = revision_service.current_revision(db, SCOPE_PLATFORM, platform.id, actor.id if actor else None)
+        if rev.status != "draft":
+            raise ConflictError("当前版本已提交审批或已发布，不可编辑")
+    member_service.require_edit(db, actor, SCOPE_PLATFORM, platform.id, DOMAIN_PLATFORM_SYSTEM_TARGET)
 
-    # 允许的 (row_key, col_key) 集合
-    allowed: dict[str, tuple[set[str], set[str]]] = {}
+    # 允许的 (row_key → row_id, col_key) 集合
+    allowed: dict[str, tuple[dict[str, str], set[str]]] = {}
+    module_row_ids: dict[str, list[str]] = {}
     for spec in SYSTEM_MODULES:
-        srows, mod = _module_rows(db, platform_id, spec["module_key"])
-        row_keys = {spec["row_key"](sr.row_data or {}) for sr in srows}
-        col_keys = {c["key"] for c in _parse_columns(mod.columns if mod else None)}
-        allowed[spec["dataset"]] = (row_keys, col_keys)
+        dataset = f"system.{spec['module_key']}"
+        srows, mod = _module_rows(db, platform.id, spec["module_key"])
+        allowed[dataset] = ({r.row_key: r.id for r in srows}, {c["key"] for c in _parse_columns(mod.columns if mod else None)})
+        module_row_ids[dataset] = [r.id for r in srows]
 
-    # 按数据集分别整组替换：只动请求体里出现的 dataset，未提交的模块保持原值
     per_dataset: dict[str, list[dict]] = {}
     for dataset, rows in payload.cells.items():
         if dataset not in allowed:
-            raise ValueError(f"未知数据集：{dataset}")
-        row_keys, col_keys = allowed[dataset]
+            raise ValidationError(f"未知数据集：{dataset}")
+        row_map, col_keys = allowed[dataset]
         bucket = per_dataset.setdefault(dataset, [])
         for row_key, cols in rows.items():
-            if row_key not in row_keys:
-                raise ValueError(f"未知结构行：{dataset}/{row_key}")
+            if row_key not in row_map:
+                raise ValidationError(f"未知结构行：{dataset}/{row_key}")
             for col_key, value in cols.items():
                 if col_key not in col_keys:
-                    raise ValueError(f"未知目标列：{dataset}/{col_key}")
+                    raise ValidationError(f"未知目标列：{dataset}/{col_key}")
                 raw = (value or "").strip() if isinstance(value, str) else ("" if value is None else str(value))
                 if not raw:
                     continue
                 bucket.append(
-                    {"dataset": dataset, "row_key": row_key, "col_key": col_key, "raw_value": raw}
+                    {
+                        "row_id": row_map[row_key],
+                        "field_key": "value",
+                        "dim_key": col_key,
+                        "value_form": None,
+                        "text_value": raw,
+                    }
                 )
 
-    for dataset, items in per_dataset.items():
-        replace_cells(db, OWNER_PLATFORM, platform_id, [dataset], items)
-    db.commit()
-    return get_system_target(db, platform_id)
+    try:
+        for dataset, items in per_dataset.items():
+            rids = module_row_ids[dataset]
+            if rids:
+                db.execute(
+                    delete(MetricValue).where(MetricValue.revision_id == rev.id, MetricValue.row_id.in_(rids))
+                )
+                db.flush()
+            if items:
+                value_service.upsert_metric_values(db, rev.id, items, actor_id=actor.id if actor else None, force=True)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return get_system_target(db, platform_id, revision_id=rev.id)

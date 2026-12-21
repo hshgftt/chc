@@ -5,15 +5,15 @@ import { ElMessage } from 'element-plus'
 const props = defineProps<{
   modelValue: boolean
   title: string
-  options: { id: number; name: string }[]
+  options: { id: string; name: string }[]
   fields: { key: string; label: string }[]
 }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
-  (e: 'confirm', payload: { refId: number; keys: string[] }): void
+  (e: 'confirm', payload: { refId: string; keys: string[] }): void
 }>()
 
-const refId = ref<number | null>(null)
+const refId = ref<string | null>(null)
 const checked = ref<string[]>([])
 
 watch(

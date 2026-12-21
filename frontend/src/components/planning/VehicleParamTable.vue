@@ -155,7 +155,7 @@ function onSelect(col: Col, sp: any, ev: Event) {
 
 function onPlatform(sp: any, ev: Event) {
   const raw = (ev.target as HTMLSelectElement).value
-  sp.platform_id = raw === '' ? null : Number(raw)
+  sp.platform_id = raw === '' ? null : raw
   sp.front_suspension = null
   sp.rear_suspension = null
 }

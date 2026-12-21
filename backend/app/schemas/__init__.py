@@ -1,6 +1,6 @@
 from .platform import (
     PlatformBasicIn,
-    PlatformBasicUpgradeIn,
+    PlatformBasicSaveIn,
     PlatformInputsIn,
     PlatformNodeIn,
     PlatformTeamIn,
@@ -8,7 +8,15 @@ from .platform import (
 )
 from .planning import PlanningSaveIn, ProjectIn, SubProjectIn, VehicleParamIn
 from .target import BdsFillIn, CellIn, CustomMetricIn, EntityIn, TargetDefinitionIn, TargetSaveIn
-from .version import VersionCreateIn, VersionReasonIn
+from .version import (
+    ApprovalDecisionIn,
+    MemberAssignIn,
+    RefModeIn,
+    ReminderRuleIn,
+    ReminderRuleUpdateIn,
+    RevisionRestoreIn,
+    RevisionSubmitIn,
+)
 
 __all__ = [
     "PlanningSaveIn",
@@ -22,11 +30,16 @@ __all__ = [
     "CustomMetricIn",
     "BdsFillIn",
     "PlatformBasicIn",
-    "PlatformBasicUpgradeIn",
+    "PlatformBasicSaveIn",
     "PlatformInputsIn",
     "PlatformNodeIn",
     "PlatformTeamIn",
     "SystemTargetSaveIn",
-    "VersionCreateIn",
-    "VersionReasonIn",
+    "RevisionSubmitIn",
+    "RevisionRestoreIn",
+    "RefModeIn",
+    "ApprovalDecisionIn",
+    "MemberAssignIn",
+    "ReminderRuleIn",
+    "ReminderRuleUpdateIn",
 ]

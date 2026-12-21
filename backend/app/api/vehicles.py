@@ -13,5 +13,5 @@ def list_vehicles(q: str | None = Query(default=None), db: Session = Depends(get
 
 
 @router.get("/{vehicle_id}/values")
-def get_vehicle_values(vehicle_id: int, db: Session = Depends(get_db)):
+def get_vehicle_values(vehicle_id: str, db: Session = Depends(get_db)):
     return target_service.get_vehicle_values(db, vehicle_id)

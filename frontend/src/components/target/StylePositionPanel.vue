@@ -30,7 +30,7 @@ const positionMeta = computed(() => {
   return map
 })
 
-const vehicleName = (id: number | null) => props.vehicles.find((v) => v.id === id)?.full_name || ''
+const vehicleName = (id: string | null) => props.vehicles.find((v) => v.id === id)?.full_name || ''
 
 const basicIds = computed(() => entitiesByRole(props.data, 'basic').map((e) => e.vehicle_id))
 const otherBasicIds = computed(() => entitiesByRole(props.data, 'other_basic').map((e) => e.vehicle_id))
@@ -40,7 +40,7 @@ const coreList = computed(() => entitiesByRole(props.data, 'core_competitor'))
 const marketList = computed(() => entitiesByRole(props.data, 'market_competitor'))
 const others = computed(() => entitiesByRole(props.data, 'other_competitor'))
 
-async function addEntity(role: string, vehicleId: number | null, sortOrder = 0) {
+async function addEntity(role: string, vehicleId: string | null, sortOrder = 0) {
   const ent = {
     id: null,
     key: newEntityKey(),
@@ -60,7 +60,7 @@ async function addEntity(role: string, vehicleId: number | null, sortOrder = 0) 
   return ent
 }
 
-async function onMultiChange(role: string, ids: number[]) {
+async function onMultiChange(role: string, ids: string[]) {
   const current = entitiesByRole(props.data, role)
   for (const ent of current) {
     if (ent.vehicle_id !== null && !ids.includes(ent.vehicle_id)) removeEntity(props.data, ent.key)
@@ -73,12 +73,12 @@ async function onMultiChange(role: string, ids: number[]) {
   }
 }
 
-async function onSingleChange(role: string, vehicleId: number | null) {
+async function onSingleChange(role: string, vehicleId: string | null) {
   for (const ent of entitiesByRole(props.data, role)) removeEntity(props.data, ent.key)
   if (vehicleId) await addEntity(role, vehicleId, 0)
 }
 
-async function onRowSelect(entity: any, vehicleId: number | null) {
+async function onRowSelect(entity: any, vehicleId: string | null) {
   entity.vehicle_id = vehicleId
   entity.name = vehicleId ? vehicleName(vehicleId) : ''
   if (vehicleId) {

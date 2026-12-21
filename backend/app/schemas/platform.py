@@ -30,10 +30,10 @@ class PlatformInputsIn(BaseModel):
     powertrain_schemes: list[str] = Field(default_factory=list)
     platform_scheme: str | None = None
     principles: PlatformPrinciplesIn = Field(default_factory=PlatformPrinciplesIn)
-    basic_vehicles: list[int] = Field(default_factory=list)
-    core_competitors: list[int] = Field(default_factory=list)
-    market_competitors: list[int] = Field(default_factory=list)
-    other_references: list[int] = Field(default_factory=list)
+    basic_vehicles: list[str] = Field(default_factory=list)
+    core_competitors: list[str] = Field(default_factory=list)
+    market_competitors: list[str] = Field(default_factory=list)
+    other_references: list[str] = Field(default_factory=list)
 
 
 class PlatformTeamIn(BaseModel):
@@ -52,12 +52,11 @@ class PlatformBasicIn(BaseModel):
     inputs: PlatformInputsIn = Field(default_factory=PlatformInputsIn)
 
 
-class PlatformBasicUpgradeIn(PlatformBasicIn):
-    """平台基本信息升版：在保存内容基础上必须填写升版原因。"""
+class PlatformBasicSaveIn(PlatformBasicIn):
+    """平台基本信息保存 = 写草稿 + 提交审批（V2 起升版原因必填）。"""
 
-    reason: str = ""
-    # True = 复制式升版（归档后活跃版继承上一版内容，不再写入本次提交内容）
-    inherit_prev: bool = False
+    reason: str | None = None
+    submit_comment: str | None = None
 
 
 class SystemTargetSaveIn(BaseModel):

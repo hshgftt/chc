@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 const props = defineProps<{
   result: any
   subProjects: any[]
-  selfSubProjectId: number | null
+  selfSubProjectId: string | null
   projectCode: string
 }>()
 
