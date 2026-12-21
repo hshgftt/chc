@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { usePageView } from '@/composables/usePageView'
+import { useMetaStore } from '@/stores/meta'
+import { useToastStore } from '@/stores/toast'
 import { platformPageKey } from '@/platformPages'
 import VersionBar from '@/components/common/VersionBar.vue'
 import PanelTable from '@/components/page/PanelTable.vue'
@@ -22,6 +23,8 @@ const ctx = usePageView(
   { kind: 'platform', scopeType: 'platform', id: () => platformId.value },
   pageKey,
 )
+const meta = useMetaStore()
+const toast = useToastStore()
 
 const page = computed(() => ctx.data.value)
 const bodyPanels = computed(() => (page.value?.panels || []).filter((p) => p.layout !== 'sources'))
@@ -29,12 +32,12 @@ const sourcePanels = computed(() => (page.value?.panels || []).filter((p) => p.l
 
 async function saveNow() {
   await ctx.flush()
-  if (ctx.error.value) ElMessage.error(ctx.error.value)
-  else ElMessage.success('已保存')
+  if (ctx.error.value) toast.push(ctx.error.value, 'err')
+  else toast.push('已保存', 'ok')
 }
 
 onMounted(() => {
-  void ctx.boot()
+  void Promise.all([ctx.boot(), meta.loadVehicles().catch(() => {})])
 })
 </script>
 

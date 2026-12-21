@@ -2,8 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import type { SourceIn } from '@/types/page'
 import type { PageContext } from '@/composables/usePageView'
+import { useMetaStore } from '@/stores/meta'
+import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ ctx: PageContext; panel: any }>()
+const meta = useMetaStore()
+const toast = useToastStore()
 
 const ROLE_META: Array<{ role: string; label: string; single: boolean }> = [
   { role: 'basic', label: '基础车', single: true },
@@ -14,7 +18,7 @@ const ROLE_META: Array<{ role: string; label: string; single: boolean }> = [
 ]
 
 const draft = ref<SourceIn[]>([])
-const vehicles = computed<any[]>(() => props.ctx.data.value?.vehicles || [])
+const vehicles = computed<any[]>(() => meta.vehicles)
 const canEdit = computed(() => props.ctx.editable.value)
 
 function reset() {
@@ -58,7 +62,12 @@ async function save() {
   if (!canEdit.value) return
   if (invalid.value) return
   renumber()
-  await props.ctx.saveSources(draft.value)
+  try {
+    await props.ctx.saveSources(draft.value)
+    toast.push('车型来源已更新，列已重排', 'ok')
+  } catch (e: any) {
+    toast.push(e.message || '保存来源失败', 'err')
+  }
 }
 </script>
 

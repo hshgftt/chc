@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PLATFORM_PAGES } from '@/platformPages'
@@ -7,6 +7,7 @@ import { useAppStore } from '@/stores/app'
 import { useSessionStore } from '@/stores/session'
 import { useApprovalStore } from '@/stores/approval'
 import { useRevisionStore } from '@/stores/revision'
+import { useNavStore } from '@/stores/nav'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,10 +15,9 @@ const store = useAppStore()
 const session = useSessionStore()
 const approval = useApprovalStore()
 const rev = useRevisionStore()
+const nav = useNavStore()
 
 const platforms = computed(() => store.platforms)
-const expandedPlatforms = reactive<Record<string, boolean>>({})
-const openSections = reactive({ platform: true, vehicle: true })
 
 const activePlatformId = computed(() => {
   const pid = route.params.platformId
@@ -28,24 +28,16 @@ function platformPath(pid: string, page: string) {
   return `/platform/${pid}/${page}`
 }
 
-function togglePlatform(pid: string) {
-  expandedPlatforms[pid] = !expandedPlatforms[pid]
-}
-
-function toggleSection(key: 'platform' | 'vehicle') {
-  openSections[key] = !openSections[key]
-}
-
 async function loadPlatforms() {
   const list = await store.ensurePlatforms()
   const target = activePlatformId.value || list[0]?.id
-  if (target) expandedPlatforms[target] = true
+  if (target) nav.expandPlatform(target)
 }
 
 watch(
   () => route.params.platformId,
   (pid) => {
-    if (pid) expandedPlatforms[String(pid)] = true
+    if (pid) nav.expandPlatform(String(pid))
   },
 )
 
@@ -56,8 +48,6 @@ const userId = computed({
 })
 
 // ---------------- 待我审批 ----------------
-const approvalDialog = ref(false)
-
 const SCOPE_LABEL: Record<string, string> = {
   platform: '平台开发',
   project: '开发策划',
@@ -68,7 +58,7 @@ const fmtTime = (s: string | null) => (s || '').slice(0, 16).replace('T', ' ')
 
 function openApprovals() {
   approval.loadPendingMine().catch(() => {})
-  approvalDialog.value = true
+  nav.openApprovals()
 }
 
 async function decide(a: any, action: 'approve' | 'reject') {
@@ -146,7 +136,7 @@ function goDefault() {
           <router-link to="/dashboard" class="nav-item" :class="{ active: route.path === '/dashboard' }">
             <span class="nav-icon">◈</span>车型看板
           </router-link>
-          <div class="nav-item" :class="{ active: approvalDialog }" @click="openApprovals">
+          <div class="nav-item" :class="{ active: nav.approvalDialog }" @click="openApprovals">
             <span class="nav-icon">✓</span>待我审批
             <span v-if="approval.pendingMine.length" class="tag tag-amber" style="margin-left: 6px">
               {{ approval.pendingMine.length }}
@@ -156,18 +146,18 @@ function goDefault() {
 
         <!-- 一级：平台开发 → 二级：平台 → 三级：页面 -->
         <div class="tree-section">
-          <div class="tree-section-head" @click="toggleSection('platform')">
-            <span class="tree-caret" :class="{ open: openSections.platform }">▶</span>
+          <div class="tree-section-head" @click="nav.toggleSection('platform')">
+            <span class="tree-caret" :class="{ open: nav.openSections.platform }">▶</span>
             平台开发
           </div>
-          <div v-show="openSections.platform" class="tree-children">
+          <div v-show="nav.openSections.platform" class="tree-children">
             <div v-for="p in platforms" :key="p.id">
-              <div class="tree-node-head" @click="togglePlatform(p.id)">
-                <span class="tree-caret" :class="{ open: expandedPlatforms[p.id] }">▶</span>
+              <div class="tree-node-head" @click="nav.togglePlatform(p.id)">
+                <span class="tree-caret" :class="{ open: nav.expandedPlatforms[p.id] }">▶</span>
                 <span style="flex: 1">{{ p.name }}</span>
                 <span class="module-count">{{ p.module_count }}</span>
               </div>
-              <div v-show="expandedPlatforms[p.id]" class="tree-children">
+              <div v-show="nav.expandedPlatforms[p.id]" class="tree-children">
                 <router-link
                   v-for="pg in PLATFORM_PAGES"
                   :key="pg.key"
@@ -185,11 +175,11 @@ function goDefault() {
 
         <!-- 一级：车型开发 -->
         <div class="tree-section">
-          <div class="tree-section-head" @click="toggleSection('vehicle')">
-            <span class="tree-caret" :class="{ open: openSections.vehicle }">▶</span>
+          <div class="tree-section-head" @click="nav.toggleSection('vehicle')">
+            <span class="tree-caret" :class="{ open: nav.openSections.vehicle }">▶</span>
             车型开发
           </div>
-          <div v-show="openSections.vehicle" class="tree-children">
+          <div v-show="nav.openSections.vehicle" class="tree-children">
             <router-link
               to="/development-planning"
               class="nav-item sub"
@@ -228,7 +218,7 @@ function goDefault() {
     </div>
 
     <!-- 待我审批（全局待办） -->
-    <el-dialog v-model="approvalDialog" title="待我审批" width="680px" append-to-body>
+    <el-dialog v-model="nav.approvalDialog" title="待我审批" width="680px" append-to-body>
       <div v-if="!approval.pendingMine.length" class="empty-state" style="padding: 24px">
         暂无待审批事项
       </div>

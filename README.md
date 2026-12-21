@@ -201,11 +201,12 @@ python -m pytest -q     # 29 passed
   7. 实车验证（保留入口，暂不开发具体内容）
   8. 体系文件（按最新发布版本列出可导出文件）
 - 通用平台页由 `frontend/src/views/PlatformPageView.vue` 一套组件渲染；`stores/pageView.ts` 按 `kind:scopeId:pageKey` 分槽缓存页面，pending 单元格 450ms 防抖批量 PUT（带 version 乐观锁，冲突保留待保存格），切版本前先 flush，历史版停靠位置记在 localStorage。
+- 前端 Pinia 状态层（10 个 store）：`app`（平台 / 项目缓存与上下文）、`session`（当前用户）、`revision`（版本线 / 只读查看 / 引用）、`approval`（待我审批）、`pageView`（页面分槽与防抖保存）、`planning`（开发策划整页草稿 / 校验 / 保存 / 子项目增删）、`meta`（体系常量 / 车辆库 / 项目版本缓存）、`nav`（树展开 / 侧栏区块 / 全局弹窗）、`dashboard`（看板检索 / 加载）、`toast`（提示消息与最近记录）；开发策划页、看板、侧栏、通用平台页均已由 store 驱动，组件只保留 UI 交互。
 - 车型开发 → 开发策划、目标定义。
 - 平台结构接口数据只在后端消费（供悬架/动力总成方案下拉、系统&零部件目标等页面使用），**不做独立前端页面**。
 
 ## 本轮范围
 
 - 已做：后端 v2 22 表 + Alembic 迁移 + 服务层/路由/种子/测试；前端字符串 ID 适配 + Pinia 状态（app/session/revision/approval）+ 审批版版本条 + 侧栏用户切换与待我审批；SQLite 重建与种子。
-- 本轮吸收 chc 优点：后端新增页面配方引擎（`views.py` + `page_service.py` + `api/pages.py`），平台 8 页与目标定义页统一 PageView 装配、批量 cells/form/sources/notes/pin/bds-fill 接口（保留乐观锁、权限、审批流）；前端新增 `stores/pageView.ts`（分槽 + pending + 450ms 防抖批量保存 + 版本停靠）、`usePageView.ts`、通用 `PlatformPageView.vue` 与 PanelTable/ValueCell/FormPanel/SourcePicker/DocList，系统目标与仿真/文件/占位页已接入。
+- 本轮吸收 chc 优点：后端新增页面配方引擎（`views.py` + `page_service.py` + `api/pages.py`），平台 8 页与目标定义页统一 PageView 装配、批量 cells/form/sources/notes/pin/bds-fill 接口（保留乐观锁、权限、审批流）；前端新增 Pinia stores（pageView / planning / meta / nav / dashboard / toast，连同原 app / session / revision / approval 共 10 个）与 `usePageView.ts`、通用 `PlatformPageView.vue` 及 PanelTable/ValueCell/FormPanel/SourcePicker/DocList，系统目标与仿真/文件/占位页已接入，开发策划页 / 看板 / 侧栏改为 store 驱动。
 - 暂不做：平台设置、数据对比、保存文档、系统&零部件性能目标的其它模块（硬点/悬置/球头等，待补充结构定义）、虚拟调校与实车验证具体内容、体系文件真实导出、真实邮件发送与定时调度接入、成员管理 UI（接口已具备）。

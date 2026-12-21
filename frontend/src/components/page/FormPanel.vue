@@ -2,8 +2,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { Panel } from '@/types/page'
 import type { PageContext } from '@/composables/usePageView'
+import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ panel: Panel; ctx: PageContext }>()
+const toast = useToastStore()
 
 const fields = computed<any[]>(() => props.panel.meta?.fields || [])
 const sectionKey = computed<string>(() => props.panel.meta?.section_key || '')
@@ -31,14 +33,19 @@ const dirtyKeys = computed(() =>
 
 async function save() {
   if (!dirtyKeys.value.length) return
-  await props.ctx.saveForm(
-    dirtyKeys.value.map((key) => ({
-      section_key: sectionKey.value,
-      field_key: key,
-      value_text: draft[key] === '' ? null : draft[key],
-    })),
-  )
-  reset()
+  try {
+    await props.ctx.saveForm(
+      dirtyKeys.value.map((key) => ({
+        section_key: sectionKey.value,
+        field_key: key,
+        value_text: draft[key] === '' ? null : draft[key],
+      })),
+    )
+    reset()
+    toast.push('已保存', 'ok')
+  } catch (e: any) {
+    toast.push(e.message || '保存失败', 'err')
+  }
 }
 </script>
 

@@ -1,36 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { useAppStore } from '@/stores/app'
+import { useDashboardStore } from '@/stores/dashboard'
 
+/** 看板：检索 / 加载 / 进入项目都走 Pinia dashboard store */
 const router = useRouter()
-const store = useAppStore()
-const projects = computed(() => store.projects)
-const keyword = ref('')
-const loading = ref(false)
+const dashboard = useDashboardStore()
 
-const filtered = computed(() => {
-  const k = keyword.value.trim().toLowerCase()
-  if (!k) return projects.value
-  return projects.value.filter((p) =>
-    [p.code, p.name, p.brand, p.series, p.platform_name].some((x) => (x || '').toLowerCase().includes(k)),
-  )
-})
-
-onMounted(async () => {
-  loading.value = true
-  try {
-    await store.ensureProjects(true)
-  } catch (e: any) {
-    ElMessage.error(e.message)
-  } finally {
-    loading.value = false
-  }
+onMounted(() => {
+  void dashboard.load()
 })
 
 function openProject(p: any) {
-  store.setCurrentProject(p.id)
+  dashboard.openProject(p)
   router.push('/development-planning')
 }
 </script>
@@ -41,10 +23,10 @@ function openProject(p: any) {
       车型看板<span class="page-subtitle">汇总层 · 项目信息汇总，数据来源于各项目实时数据</span>
     </h1>
     <div class="header-spacer"></div>
-    <el-input v-model="keyword" clearable placeholder="按品牌 / 平台 / 车系 / 项目检索" style="width: 260px" />
+    <el-input v-model="dashboard.keyword" clearable placeholder="按品牌 / 平台 / 车系 / 项目检索" style="width: 260px" />
   </header>
 
-  <div class="page-body" v-loading="loading">
+  <div class="page-body" v-loading="dashboard.loading">
     <div class="panel">
       <div class="panel-body flush">
         <div class="table-scroll">
@@ -62,7 +44,7 @@ function openProject(p: any) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="p in filtered" :key="p.id">
+              <tr v-for="p in dashboard.filtered" :key="p.id">
                 <td><strong>{{ p.code }}</strong></td>
                 <td>{{ p.name || '—' }}</td>
                 <td>{{ p.brand || '—' }}</td>
@@ -74,7 +56,7 @@ function openProject(p: any) {
                   <el-button link type="primary" size="small" @click="openProject(p)">进入项目</el-button>
                 </td>
               </tr>
-              <tr v-if="!filtered.length">
+              <tr v-if="!dashboard.filtered.length">
                 <td colspan="8" class="muted" style="text-align: center; padding: 24px">暂无项目</td>
               </tr>
             </tbody>
