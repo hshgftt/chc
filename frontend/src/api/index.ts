@@ -55,6 +55,39 @@ export const getVehicleValues = (vehicleId: string) => http.get<any, any>(`/vehi
 
 export const getMeta = () => http.get<any, any>('/meta')
 
+// ---------------- 通用页面装配（配方引擎 + 单元格防抖批量保存） ----------------
+export type PageScopeKind = 'platform' | 'sub'
+
+const pageBase = (kind: PageScopeKind, scopeId: string) =>
+  kind === 'platform' ? `/platforms/${scopeId}` : `/sub-projects/${scopeId}`
+
+export const getPage = (kind: PageScopeKind, scopeId: string, pageKey: string, revision?: string | null) =>
+  http.get<any, any>(`${pageBase(kind, scopeId)}/pages/${pageKey}`, revision ? { params: { revision } } : {})
+
+export const putPageCells = (kind: PageScopeKind, scopeId: string, pageKey: string, items: any[]) =>
+  http.put<any, any>(`${pageBase(kind, scopeId)}/pages/${pageKey}/cells`, { items })
+
+export const putPageForm = (kind: PageScopeKind, scopeId: string, pageKey: string, items: any[]) =>
+  http.put<any, any>(`${pageBase(kind, scopeId)}/pages/${pageKey}/form`, { items })
+
+export const putPageSources = (kind: PageScopeKind, scopeId: string, pageKey: string, sources: any[]) =>
+  http.put<any, any>(`${pageBase(kind, scopeId)}/pages/${pageKey}/sources`, sources)
+
+export const postPageNote = (
+  kind: PageScopeKind,
+  scopeId: string,
+  pageKey: string,
+  note: { note_type?: string; row_id?: string | null; content?: string | null },
+) => http.post<any, any>(`${pageBase(kind, scopeId)}/pages/${pageKey}/notes`, note)
+
+export const pinPageRef = (subProjectId: string, pageKey: string, refRevisionId: string | null) =>
+  http.put<any, any>(`/sub-projects/${subProjectId}/pages/${pageKey}/pin`, {
+    ref_revision_id: refRevisionId,
+  })
+
+export const postPageBdsFill = (subProjectId: string, pageKey: string, dataset: string, score: string) =>
+  http.post<any, any>(`/sub-projects/${subProjectId}/pages/${pageKey}/bds-fill`, { dataset, score })
+
 // ---------------- 版本线 / 引用 / 审批 ----------------
 export const listRevisions = (scopeType: string, scopeId: string) =>
   http.get<any, any>('/revisions', { params: { scope_type: scopeType, scope_id: scopeId } })

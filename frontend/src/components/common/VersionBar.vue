@@ -287,6 +287,20 @@ async function confirmUpstream(r: any) {
   }
 }
 
+/** 一键采用上游最新已发布版（钉住该版，消除“已更新 / 有新版本”提示） */
+async function adoptLatest(r: any) {
+  if (!props.ownerId || !r.resolved_revision_id) return
+  try {
+    await rev.setRefMode(props.ownerType, props.ownerId, r, {
+      mode: 'pinned',
+      ref_revision_id: r.resolved_revision_id,
+    })
+    ElMessage.success(`已改为引用上游 V${r.resolved_rev_no ?? '—'}`)
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
+
 watch(
   () => [props.ownerId, props.ownerType],
   () => {
@@ -378,6 +392,15 @@ defineExpose({ reload: load, openSubmit })
       <template v-if="!viewing && current?.status === 'draft'">
         <el-button v-if="r.upstream_changed" link type="warning" size="small" @click="confirmUpstream(r)">
           确认
+        </el-button>
+        <el-button
+          v-if="r.upstream_changed && r.resolved_revision_id"
+          link
+          type="success"
+          size="small"
+          @click="adoptLatest(r)"
+        >
+          采用最新
         </el-button>
         <el-button link type="primary" size="small" @click="openRefDialog(r)">切换引用</el-button>
       </template>

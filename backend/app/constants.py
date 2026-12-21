@@ -222,3 +222,63 @@ PLANNING_CONSTANTS = {
     "project_nodes": PROJECT_NODES,
     "process_stages": PROCESS_STAGES,
 }
+
+# ---------------- 平台开发页面配方（视图常量，不落表） ----------------
+# 页面只描述「摆哪些面板、哪些字段、能不能编辑」，数据全部落在值层通用表里。
+LAYOUT_METRIC_BY_DIM = "metric_by_dim"   # 行=指标，列=维度（目标矩阵）
+LAYOUT_FIELD_BY_DIM = "field_by_dim"     # 行=结构实例，列=字段×维度（系统&零部件）
+LAYOUT_SOURCES = "sources"               # 车型来源面板
+LAYOUT_FORM = "form"                     # 表单面板（form_value）
+LAYOUT_DOCS = "docs"                     # 体系文件清单（按最新发布版本）
+LAYOUT_PLACEHOLDER = "placeholder"       # 保留入口
+
+PLATFORM_TEAM_ROLES = [
+    ("platform_director", "平台总监"),
+    ("platform_rd_manager", "平台研发经理"),
+    ("platform_vd_supervisor", "平台VD主管"),
+    ("chassis_platform_supervisor", "底盘平台主管"),
+    ("chassis_platform_manager", "底盘平台经理"),
+]
+
+SIM_BASIC_GROUPS = [
+    ("kc", "K&C仿真方案"),
+    ("modal", "模态仿真方案"),
+]
+SIM_EXT_GROUPS = [
+    ("spring", "弹簧"),
+    ("stabilizer", "稳定杆"),
+    ("tire", "轮胎"),
+    ("damper", "阻尼"),
+    ("handling", "操控性能仿真"),
+    ("comfort", "舒适性能仿真"),
+]
+
+DOC_ITEMS = [
+    ("whole_target", "整车性能目标", "platform-target"),
+    ("system_component_target", "系统&零部件性能目标", "platform-system-parts"),
+    ("basic_design_report", "基础性能设计验证报告", "platform-sim-basic"),
+    ("ext_design_report", "拓展性能设计验证报告", "platform-sim-ext"),
+    ("virtual_tuning_report", "虚拟调校报告", "platform-virtual-tuning"),
+    ("feasibility_report", "可行性分析报告", None),
+    ("dvp", "DVP", None),
+]
+
+PLATFORM_PAGES = [
+    ("basic", "基本信息", "platform-basic"),
+    ("target", "平台目标", "platform-target"),
+    ("system-target", "系统&零部件性能目标", "platform-system-parts"),
+    ("sim-basic", "基础性能仿真设计", "platform-sim-basic"),
+    ("sim-extended", "拓展性能仿真设计", "platform-sim-ext"),
+    ("virtual-tuning", "虚拟调校", "platform-virtual-tuning"),
+    ("real-vehicle", "实车验证", "platform-real-vehicle"),
+    ("documents", "体系文件", "platform-docs"),
+]
+
+ROLE_LABELS = {
+    "self": "本平台",
+    "basic": "基础车",
+    "other_basic": "其他基础车",
+    "core_competitor": "核心竞品",
+    "market_competitor": "市场竞品",
+    "other_competitor": "其他竞品",
+}

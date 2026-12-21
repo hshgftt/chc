@@ -36,13 +36,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/platform/:platformId/system-target',
     name: 'platform-system-target',
-    component: () => import('@/views/SystemTarget.vue'),
-    meta: { title: '系统&零部件性能目标' },
+    component: () => import('@/views/PlatformPageView.vue'),
+    meta: { title: '系统&零部件性能目标', page: 'system-target' },
   },
   {
     path: '/platform/:platformId/:page',
-    name: 'platform-placeholder',
-    component: () => import('@/views/PlatformPlaceholder.vue'),
+    name: 'platform-generic',
+    component: () => import('@/views/PlatformPageView.vue'),
     meta: { title: '平台开发' },
   },
 ]

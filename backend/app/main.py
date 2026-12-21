@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import config
-from .api import approvals, members, meta, notify, platforms, projects, revisions, targets, vehicles
+from .api import approvals, members, meta, notify, pages, platforms, projects, revisions, targets, vehicles
 from .database import engine
 from .errors import AppError
 from .models import Base
@@ -72,6 +72,7 @@ def health():
 
 
 app.include_router(platforms.router, prefix="/api")
+app.include_router(pages.router, prefix="/api")
 app.include_router(projects.router, prefix="/api")
 app.include_router(targets.router, prefix="/api")
 app.include_router(vehicles.router, prefix="/api")

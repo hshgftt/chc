@@ -104,6 +104,25 @@ npm run typecheck  # vue-tsc --noEmit
 | GET | `/api/platforms/{id}/system-target?revision_id=` | 系统&零部件性能目标（KC / 衬套，结构 JSON 驱动） |
 | PUT | `/api/platforms/{id}/system-target` | 保存系统&零部件性能目标草稿（按模块 dataset 分别替换） |
 
+### 通用页面装配（配方引擎，chc 优点吸收）
+
+页面差异全在代码配方 `backend/app/views.py`（`form_key` / `note_key` / `module_key` 是逻辑域，不绑页面），数据仍落 22 张表。`{page_key}` 支持 `platform-basic` / `platform-target` / `platform-system-parts` / `platform-sim-basic` / `platform-sim-ext` / `platform-virtual-tuning` / `platform-real-vehicle` / `platform-docs`，以及子项目页 `target-definition`（平台路由 key 如 `system-target`、`sim-basic` 也会自动映射）。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/platforms/{id}/pages/{page_key}?revision=current\|latest\|draft\|<id>` | 装配 PageView（面板 / 行 / 单元格 + version），历史版只读 |
+| PUT | `/api/platforms/{id}/pages/{page_key}/cells` | 批量 upsert 指标格（`{items:[{row_id,field_key,dim_key,value_form,num_min,num_max,text_value,version}]}`），冲突 409 `STALE_VERSION` + conflicts，整批回滚 |
+| PUT | `/api/platforms/{id}/pages/{page_key}/form` | 批量 upsert 表单值（按 `(page_key,section_key)` 翻译成逻辑域 `form_key`） |
+| PUT | `/api/platforms/{id}/pages/{page_key}/sources` | 整体替换车型列（`key:"e:<id>"` 保留列 id，历史版 `dim_key` 不漂移） |
+| POST | `/api/platforms/{id}/pages/{page_key}/notes` | 写页面备注（note_key = page_key + note_type） |
+| GET | `/api/sub-projects/{id}/pages/target-definition?revision=` | 目标定义页 PageView（含 `ref_pin` 上游版本提示） |
+| PUT | `/api/sub-projects/{id}/pages/target-definition/cells` | 目标定义单元格批量 upsert（同上乐观锁） |
+| PUT | `/api/sub-projects/{id}/pages/target-definition/form` | 目标定义表单值批量 upsert |
+| PUT | `/api/sub-projects/{id}/pages/target-definition/sources` | 目标定义车型列替换 |
+| POST | `/api/sub-projects/{id}/pages/target-definition/notes` | 目标定义备注 |
+| PUT | `/api/sub-projects/{id}/pages/target-definition/pin` | 引用开发策划：`ref_revision_id=null` 跟随最新 / 指定已发布版钉住 |
+| POST | `/api/sub-projects/{id}/pages/target-definition/bds-fill` | BDS 分数预设值写入当前草稿 |
+
 ### 项目 / 目标定义 / 车辆
 
 | 方法 | 路径 | 说明 |
@@ -163,10 +182,10 @@ npm run typecheck  # vue-tsc --noEmit
 
 ```bash
 cd backend
-python -m pytest -q     # 24 passed
+python -m pytest -q     # 29 passed
 ```
 
-覆盖：结构同步幂等、五个页面读写回归（字符串 ID）、审批全流程与禁自审、域级权限 403、成员指派、乐观锁 409 整批回滚、历史恢复、引用 follow_latest/pinned/上游变化确认、提醒扫描幂等与 worker 重试/dry-run/超时回收、Alembic 建 22 表与 `uq_revision_one_draft`。
+覆盖：结构同步幂等、五个页面读写回归（字符串 ID）、审批全流程与禁自审、域级权限 403、成员指派、乐观锁 409 整批回滚、历史恢复、引用 follow_latest/pinned/上游变化确认、提醒扫描幂等与 worker 重试/dry-run/超时回收、Alembic 建 22 表与 `uq_revision_one_draft`；通用页面引擎 8 个平台配方页与目标定义页装配、cells 批量写与版本冲突整批回滚、表单 / 车型列 / 备注写入、引用钉住与回退、版本选择器。
 
 ## 页面目录树
 
@@ -175,16 +194,18 @@ python -m pytest -q     # 24 passed
 - 平台开发 → 三级（每个平台下 8 个页面）：
   1. 基本信息（开发节点、开发团队、平台输入信息、平台方案三原则；保存草稿 / 提交审批）
   2. 平台目标（平台信息与性能定位、竞品车多台增删、车辆基本信息含对比列、主观/客观目标、实时竞争力与 LACU）
-  3. 系统&零部件性能目标（KC 与衬套：衬套目标 / 刚度 / 参数 / 液压衬套；行与列来自平台结构接口 JSON）
-  4. 基础性能仿真设计（占位）
-  5. 拓展性能仿真设计（占位）
-  6. 虚拟调校（占位，需求待补充）
-  7. 实车验证（保留入口，暂不开发）
-  8. 体系文件（占位）
+  3. 系统&零部件性能目标（配方引擎驱动：KC / 衬套 / 刚度 / 参数 / 液压衬套；行与列来自平台结构接口 JSON，单元格 450ms 防抖自动批量保存）
+  4. 基础性能仿真设计（K&C / 模态仿真方案由平台结构派生，表单按板块保存）
+  5. 拓展性能仿真设计（弹簧 / 稳定杆 / 轮胎 / 阻尼 / 操控 / 舒适仿真方案）
+  6. 虚拟调校（保留入口，需求待补充）
+  7. 实车验证（保留入口，暂不开发具体内容）
+  8. 体系文件（按最新发布版本列出可导出文件）
+- 通用平台页由 `frontend/src/views/PlatformPageView.vue` 一套组件渲染；`stores/pageView.ts` 按 `kind:scopeId:pageKey` 分槽缓存页面，pending 单元格 450ms 防抖批量 PUT（带 version 乐观锁，冲突保留待保存格），切版本前先 flush，历史版停靠位置记在 localStorage。
 - 车型开发 → 开发策划、目标定义。
 - 平台结构接口数据只在后端消费（供悬架/动力总成方案下拉、系统&零部件目标等页面使用），**不做独立前端页面**。
 
 ## 本轮范围
 
 - 已做：后端 v2 22 表 + Alembic 迁移 + 服务层/路由/种子/测试；前端字符串 ID 适配 + Pinia 状态（app/session/revision/approval）+ 审批版版本条 + 侧栏用户切换与待我审批；SQLite 重建与种子。
-- 暂不做：平台设置、数据对比、保存文档、系统&零部件性能目标的其它模块（硬点/悬置/球头等，待补充结构定义）、基础/拓展仿真设计、虚拟调校、实车验证内容、体系文件导出、真实邮件发送与定时调度接入、成员管理 UI（接口已具备）。
+- 本轮吸收 chc 优点：后端新增页面配方引擎（`views.py` + `page_service.py` + `api/pages.py`），平台 8 页与目标定义页统一 PageView 装配、批量 cells/form/sources/notes/pin/bds-fill 接口（保留乐观锁、权限、审批流）；前端新增 `stores/pageView.ts`（分槽 + pending + 450ms 防抖批量保存 + 版本停靠）、`usePageView.ts`、通用 `PlatformPageView.vue` 与 PanelTable/ValueCell/FormPanel/SourcePicker/DocList，系统目标与仿真/文件/占位页已接入。
+- 暂不做：平台设置、数据对比、保存文档、系统&零部件性能目标的其它模块（硬点/悬置/球头等，待补充结构定义）、虚拟调校与实车验证具体内容、体系文件真实导出、真实邮件发送与定时调度接入、成员管理 UI（接口已具备）。
